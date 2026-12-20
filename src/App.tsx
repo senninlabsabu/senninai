@@ -20,11 +20,16 @@ import { VoiceBeam, useMicrophone } from "voice-glow";
 import { VoiceRing, useMicrophone as useRingMic } from "voice-ring";
 import * as I from "./icons";
 import { Setup, Splash } from "./Setup";
+import { startVoice, transcribe } from "./lib/voice";
+import { applyEdits, buildContext, exportZip, loadZip, parseEdits, type Edit, type Files } from "./lib/codebase";
 import {
   DEFAULT_SYSTEM,
   MODES,
+  VISION_MODEL,
   checkKey,
   makeTitle,
+  routeOf,
+  type Route,
   readAttachment,
   streamChat,
   toApiMessages,
@@ -51,7 +56,7 @@ import {
 /* ==========================================================
    型・定数
    ========================================================== */
-type View = "chat" | "automation" | "library" | "projects" | "bots" | "plans" | "settings" | "usage" | "help";
+type View = "chat" | "automation" | "library" | "projects" | "bots" | "plans" | "settings" | "usage" | "help" | "code";
 type VoicePhase = "idle" | "listening" | "thinking" | "speaking";
 type Anchor = { x: number; y: number; above: boolean };
 type MenuItem = { label: string; Icon: typeof I.CopyIcon; fn: () => void; danger?: boolean };
@@ -70,6 +75,7 @@ type Handlers = {
   onRegen: (id: number) => void;
   onMode: (i: number) => void;
   onNotice: (t: string) => void;
+  source: "own" | "server";
   onNeedKey: () => void;
   replyTo: ReplyRef | null;
   onClearReply: () => void;
@@ -82,6 +88,7 @@ const NAV: { label: string; Icon: typeof I.AutomationIcon; view: View }[] = [
   { label: "ライブラリ", Icon: I.LibraryIcon, view: "library" },
   { label: "プロジェクト", Icon: I.FolderIcon, view: "projects" },
   { label: "Bot", Icon: I.BotIcon, view: "bots" },
+  { label: "コード", Icon: I.CodeIcon, view: "code" },
 ];
 
 const VIEW_TITLE: Record<Exclude<View, "chat">, string> = {
@@ -93,6 +100,7 @@ const VIEW_TITLE: Record<Exclude<View, "chat">, string> = {
   settings: "設定",
   usage: "使用状況",
   help: "ヘルプ",
+  code: "コード編集",
 };
 
 /* ThinkingOrb の状態名はここでまとめて管理する */
@@ -100,10 +108,11 @@ const ORB_STATE = { searching: "searching", breathing: "breathing" } as const;
 
 const SUGGESTIONS = ["週末のおすすめの過ごし方", "この文章を要約して", "旅行の持ち物リスト"];
 
-const ATTACH_ITEMS: { label: string; desc: string; Icon: typeof I.ImageIcon; tone: string; pick: "photo" | "file" | "camera" }[] = [
+const ATTACH_ITEMS: { label: string; desc: string; Icon: typeof I.ImageIcon; tone: string; pick: "photo" | "file" | "camera" | "audio" }[] = [
   { label: "写真を追加", desc: "画像を選んで添付できます", Icon: I.ImageIcon, tone: "blue", pick: "photo" },
   { label: "ファイルを追加", desc: "テキストやコードのファイルを読み込みます", Icon: I.FileIcon, tone: "violet", pick: "file" },
   { label: "カメラで撮影", desc: "その場で撮った写真を添付します", Icon: I.CameraIcon, tone: "amber", pick: "camera" },
+  { label: "音声を文字に起こす", desc: "録音ファイルを文字にして入力欄へ入れます", Icon: I.MicIcon, tone: "blue", pick: "audio" },
 ];
 
 const BOTS: { id: number; name: string; desc: string; tag: string; prompt: string }[] = [
@@ -1253,6 +1262,7 @@ function Composer({
   const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const seq = useRef(0);
   const mic = useMicrophone();
@@ -1318,7 +1328,23 @@ function Composer({
     );
   };
 
-  const inputs = { photo: photoRef, file: fileRef, camera: cameraRef } as const;
+  const inputs = { photo: photoRef, file: fileRef, camera: cameraRef, audio: audioRef } as const;
+
+  /* 音声ファイルを文字にして、入力欄の文末に入れる */
+  const pickAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    h.onNotice("文字にしています…");
+    try {
+      const t = await transcribe(f, h.source);
+      setText((prev) => (prev ? `${prev}\n` : "") + t);
+      requestAnimationFrame(resize);
+      h.onNotice(t ? "文字にしました" : "聞き取れる声がありませんでした");
+    } catch (err) {
+      h.onNotice(err instanceof Error ? err.message : "文字起こしに失敗しました");
+    }
+  };
   const pickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     void addFiles(e.target.files);
     e.target.value = "";
@@ -1445,6 +1471,7 @@ function Composer({
       <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={pickFiles} />
       <input ref={fileRef} type="file" multiple hidden onChange={pickFiles} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pickFiles} />
+      <input ref={audioRef} type="file" accept="audio/*" hidden onChange={pickAudio} />
 
       <Popover open={plusOpen} anchor={plusAnchor} width={276} onClose={() => setPlusOpen(false)} className="menu-pop plus-pop">
         <div className="pop-title">添付</div>
@@ -1653,6 +1680,7 @@ function VoiceSheet({
   onClose,
   ask,
   speakOn,
+  source,
   onSeconds,
   onFinish,
 }: {
@@ -1660,17 +1688,17 @@ function VoiceSheet({
   onClose: () => void;
   ask: (history: Msg[], onText: (t: string) => void, signal: AbortSignal) => Promise<string>;
   speakOn: boolean;
+  source: "own" | "server";
   onSeconds: (sec: number) => void;
   onFinish: (msgs: Msg[]) => void;
 }) {
   const mic = useRingMic();
   const [phase, setPhase] = useState<VoicePhase>("idle");
   const [log, setLog] = useState<Msg[]>([]);
-  const [live, setLive] = useState("");
   const [err, setErr] = useState("");
   const logsRef = useRef<Msg[]>([]);
   const openRef = useRef(false);
-  const recRef = useRef<{ abort: () => void } | null>(null);
+  const recRef = useRef<{ cancel: () => void } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const gen = useRef(0);
   const startedAt = useRef(0);
@@ -1691,14 +1719,8 @@ function VoiceSheet({
   const stopSpeech = () => {
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   };
-  const stopRec = () => {
-    const r = recRef.current;
-    recRef.current = null;
-    try {
-      r?.abort();
-    } catch {
-      /* 既に止まっている */
-    }
+  const stopMic = () => {
+    if (mic.state === "live") mic.stop();
   };
 
   const speak = (text: string, done: () => void) => {
@@ -1749,74 +1771,54 @@ function VoiceSheet({
     }
   };
 
+  /* 話しかけ待ち → 録音 → 文字起こし → 返答 → 読み上げ、を繰り返す */
   const listen = () => {
     if (!openRef.current) return;
-    const SR = (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-    if (!SR) {
-      setErr("このブラウザでは音声認識を使えません。Chrome か Safari で開いてください");
-      setPhase("idle");
-      return;
-    }
     stopSpeech();
-    stopRec();
     setErr("");
-    setLive("");
     if (mic.state !== "live") mic.start();
-
-    type RecEvent = { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> };
-    const rec = new (SR as new () => {
-      lang: string;
-      interimResults: boolean;
-      continuous: boolean;
-      onresult: ((e: RecEvent) => void) | null;
-      onerror: ((e: { error: string }) => void) | null;
-      onend: (() => void) | null;
-      start: () => void;
-      abort: () => void;
-    })();
-    rec.lang = "ja-JP";
-    rec.interimResults = true;
-    rec.continuous = false;
-    let finalText = "";
-    let failed = false;
-    rec.onresult = (e) => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript;
-        else interim += r[0].transcript;
-      }
-      setLive(finalText + interim);
-    };
-    rec.onerror = (e) => {
-      if (e.error === "no-speech" || e.error === "aborted") return;
-      failed = true;
-      setErr(e.error === "not-allowed" ? "マイクの使用が許可されていません" : "音声をうまく聞き取れませんでした");
-    };
-    rec.onend = () => {
-      if (recRef.current !== rec) return; // 止めた・作り直した後の終了は無視する
-      recRef.current = null;
-      setLive("");
-      countListening();
-      const text = finalText.trim();
-      if (failed) setPhase("idle");
-      else if (text) void answer(text);
-      else if (openRef.current) listen();
-      else setPhase("idle");
-    };
-    recRef.current = rec;
+    const my = gen.current;
+    recRef.current = startVoice(
+      async (blob) => {
+        if (my !== gen.current) return;
+        recRef.current = null;
+        countListening();
+        if (!blob) {
+          if (openRef.current) listen();
+          else setPhase("idle");
+          return;
+        }
+        setPhase("thinking");
+        try {
+          const text = await transcribe(blob, source);
+          if (my !== gen.current) return;
+          if (!text) {
+            if (openRef.current) listen();
+            else setPhase("idle");
+            return;
+          }
+          await answer(text);
+        } catch (e) {
+          if (my !== gen.current) return;
+          setErr(e instanceof Error ? e.message : "文字起こしに失敗しました");
+          setPhase("idle");
+        }
+      },
+      () => {
+        setErr("マイクを使えませんでした。ブラウザの許可を確認してください");
+        setPhase("idle");
+      },
+    );
     startedAt.current = Date.now();
     setPhase("listening");
-    rec.start();
   };
 
   const onOrb = () => {
-    gen.current += 1; // 読み上げ・返答の続きは無効にする
+    gen.current += 1;
     if (phase === "listening") {
-      stopRec();
+      recRef.current?.cancel();
+      recRef.current = null;
       countListening();
-      setLive("");
       setPhase("idle");
       return;
     }
@@ -1833,17 +1835,17 @@ function VoiceSheet({
       return;
     }
     gen.current += 1;
-    stopRec();
+    recRef.current?.cancel();
+    recRef.current = null;
     stopSpeech();
     abortRef.current?.abort();
     abortRef.current = null;
     countListening();
-    if (mic.state === "live") mic.stop();
+    stopMic();
     const saved = logsRef.current;
     logsRef.current = [];
     setLog([]);
     setPhase("idle");
-    setLive("");
     setErr("");
     if (saved.some((m) => !m.error && m.text)) onFinish(saved);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1852,7 +1854,7 @@ function VoiceSheet({
   useEffect(() => {
     const el = logRef.current;
     el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [log.length, live]);
+  }, [log.length]);
 
   const label: Record<VoicePhase, string> = {
     idle: "一時停止中",
@@ -1892,7 +1894,6 @@ function VoiceSheet({
             </div>
           ),
         )}
-        {live && <div className="msg user live">{live}</div>}
       </div>
 
       {err && <p className="voice-err">{err}</p>}
@@ -2086,6 +2087,262 @@ function SetRow({
     </button>
   ) : (
     <div className={cls}>{inner}</div>
+  );
+}
+
+/* ---------- コード編集（zipを読み込み、AIに直してもらい、zipで書き出す） ---------- */
+
+const CODE_SYSTEM = `あなたはコード編集アシスタントです。ユーザーのプロジェクト（zip）のファイルを読み、依頼どおりに修正します。
+返答は次のJSONだけにしてください。前後に説明文やコードブロックを付けないこと。
+{"message": "変更内容の説明（日本語）", "files": [{"path": "相対パス", "content": "変更後のファイル全文"}]}
+- 変更・新規作成するファイルだけを files に入れ、content は必ず全文にしてください。
+- 既存の構成とコーディングスタイルに合わせてください。
+- 変更が不要なら files は空の配列にしてください。`;
+
+type CodeMsg = { id: number; role: "user" | "assistant"; text: string; error?: boolean };
+
+function CodePage({ route, model, flash }: { route: Route; model: string; flash: (t: string) => void }) {
+  const [name, setName] = useState("");
+  const [files, setFiles] = useState<Files | null>(null);
+  const [skipped, setSkipped] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [msgs, setMsgs] = useState<CodeMsg[]>([]);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ message: string; files: Edit[] } | null>(null);
+  const [diffPath, setDiffPath] = useState<string | null>(null);
+  const [viewPath, setViewPath] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+
+  const openZip = async (f: File) => {
+    setLoading(true);
+    try {
+      const r = await loadZip(f);
+      setName(f.name.replace(/\.zip$/i, ""));
+      setFiles(r.files);
+      setSkipped(r.skipped);
+      setMsgs([]);
+      setPending(null);
+    } catch {
+      flash("zipを読み込めませんでした");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!files || !text || busy) return;
+    setDraft("");
+    setBusy(true);
+    setPending(null);
+    const uid = Date.now();
+    const aid = uid + 1;
+    const history = msgs
+      .slice(-6)
+      .map((m) => `${m.role === "user" ? "ユーザー" : "アシスタント"}: ${m.text.slice(0, 600)}`)
+      .join("\n");
+    setMsgs((m) => [...m, { id: uid, role: "user", text }, { id: aid, role: "assistant", text: "" }]);
+    try {
+      let out = "";
+      await streamChat({
+        route,
+        model,
+        messages: [
+          { role: "system", content: CODE_SYSTEM },
+          {
+            role: "user",
+            content: `# プロジェクト: ${name}\n${buildContext(files, text)}\n\n# これまでの会話\n${history || "（なし）"}\n\n# 依頼\n${text}`,
+          },
+        ],
+        onText: (t) => {
+          out += t;
+        },
+        onReasoning: () => {},
+      });
+      const parsed = parseEdits(out);
+      if (!parsed) {
+        setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: "⚠ 変更案を読み取れませんでした。依頼の書き方を変えて、もう一度お試しください", error: true } : x)));
+      } else {
+        const edits: Edit[] = parsed.files.map((f) => ({
+          path: f.path,
+          content: f.content,
+          isNew: !files.has(f.path),
+          before: files.get(f.path) ?? "",
+        }));
+        setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: parsed.message || "変更案を作成しました" } : x)));
+        if (edits.length) setPending({ message: parsed.message, files: edits });
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "変更案を作れませんでした";
+      setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: `⚠ ${msg}`, error: true } : x)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const apply = () => {
+    if (!files || !pending) return;
+    setFiles(applyEdits(files, pending.files));
+    flash(`${pending.files.length}件のファイルに適用しました`);
+    setPending(null);
+  };
+
+  const download = async () => {
+    if (!files) return;
+    const blob = await exportZip(files);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${name || "project"}-edited.zip`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  const diff = pending?.files.find((f) => f.path === diffPath) ?? null;
+  const viewing = files && viewPath ? files.get(viewPath) ?? "" : "";
+
+  return (
+    <PageShell title="コード編集" desc="zipを読み込み、AIに依頼して修正し、修正したzipを書き出せます（依頼には、AIの利用回数を使います）">
+      {!files ? (
+        <label className="zip-drop">
+          <input
+            type="file"
+            accept=".zip,application/zip"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void openZip(f);
+            }}
+          />
+          <I.FolderIcon size={28} />
+          <b>zipを選ぶ</b>
+          <small>{loading ? "読み込んでいます…" : "ソースコードのzipを選んでください（30MBまで・テキストのファイルだけを対象にします）"}</small>
+        </label>
+      ) : (
+        <>
+          <div className="code-head2">
+            <div className="code-name">
+              <b>{name}</b>
+              <small>
+                {files.size}ファイル{skipped ? `・${skipped}件は対象外` : ""}
+              </small>
+            </div>
+            <div className="row-btns">
+              <button className="ghost-pill sm" onClick={() => {
+                setFiles(null);
+                setMsgs([]);
+                setPending(null);
+              }}>
+                別のzip
+              </button>
+              <button className="pill-btn sm" onClick={() => void download()}>
+                zipを書き出す
+              </button>
+            </div>
+          </div>
+
+          {pending && (
+            <div className="meter-card">
+              <div className="meter-top">
+                <b>変更案 {pending.files.length}件</b>
+                <span>適用するまで、プロジェクトは変わりません</span>
+              </div>
+              <ul className="proj-chats">
+                {pending.files.map((f) => (
+                  <li key={f.path}>
+                    <button onClick={() => setDiffPath(f.path)}>
+                      {f.isNew ? "＋ 新規 " : "✎ 変更 "}
+                      {f.path}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="modal-actions">
+                <button className="ghost-pill sm" onClick={() => setPending(null)}>
+                  破棄
+                </button>
+                <button className="pill-btn sm" onClick={apply}>
+                  適用する
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="code-chat">
+            {msgs.length === 0 && <p className="page-empty">どこをどう直したいか、日本語で書いてください</p>}
+            {msgs.map((m) => (
+              <div key={m.id} className={`msg ${m.role} ${m.error ? "error" : ""}`}>
+                {m.role === "assistant" ? (
+                  m.text ? (
+                    <Formatted text={m.text} />
+                  ) : (
+                    <span className="dots" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  )
+                ) : (
+                  m.text
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="code-input">
+            <textarea
+              rows={2}
+              value={draft}
+              placeholder="例：ログイン画面のボタンの色を青にして"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
+              }}
+            />
+            <button className="pill-btn sm" disabled={busy || !draft.trim()} onClick={() => void send()}>
+              {busy ? "作成中…" : "依頼する"}
+            </button>
+          </div>
+
+          <details className="file-tree">
+            <summary>ファイル一覧（{files.size}）</summary>
+            <input className="tree-q" value={q} placeholder="絞り込み" onChange={(e) => setQ(e.target.value)} />
+            <ul>
+              {[...files.keys()]
+                .filter((p) => p.includes(q))
+                .slice(0, 300)
+                .map((p) => (
+                  <li key={p}>
+                    <button onClick={() => setViewPath(p)}>{p}</button>
+                  </li>
+                ))}
+            </ul>
+          </details>
+        </>
+      )}
+
+      <Modal open={!!diff} title={diff?.path ?? ""} onClose={() => setDiffPath(null)}>
+        {diff && (
+          <>
+            <p className="modal-text">{diff.isNew ? "新しいファイルです。" : "変更前と変更後を比べられます。"}</p>
+            {!diff.isNew && (
+              <>
+                <small className="diff-label">変更前</small>
+                <pre className="lib-body diff-pre">{diff.before}</pre>
+              </>
+            )}
+            <small className="diff-label">{diff.isNew ? "内容" : "変更後"}</small>
+            <pre className="lib-body diff-pre">{diff.content}</pre>
+          </>
+        )}
+      </Modal>
+
+      <Modal open={!!viewPath} title={viewPath ?? ""} onClose={() => setViewPath(null)}>
+        <pre className="lib-body diff-pre">{viewing}</pre>
+      </Modal>
+    </PageShell>
   );
 }
 
@@ -2491,8 +2748,10 @@ function SettingsPage({
   flash,
   onClearHistory,
   onRedoSetup,
+  quota,
 }: {
   settings: Settings;
+  quota: QuotaInfo | null;
   patch: (p: Partial<Settings>) => void;
   flash: (t: string) => void;
   onClearHistory: () => void;
@@ -2512,7 +2771,14 @@ function SettingsPage({
     setKeyMsg("");
     try {
       await checkKey(k);
-      patch({ apiKey: k });
+      patch({ apiKey: k, source: "own" });
+      // 自分のキーをアカウントにも保存する（別の端末や文字起こしで使うため）
+      void fetch("/api/groq-key", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: k }),
+        credentials: "same-origin",
+      }).catch(() => undefined);
       setKeyOpen(false);
       setNewKey("");
       flash("APIキーを保存しました");
@@ -2550,6 +2816,29 @@ function SettingsPage({
         </div>
       </SetGroup>
 
+      <SetGroup title="AI の利用先">
+        <div className="src-pick">
+          <button className={`src-card ${settings.source === "server" ? "on" : ""}`} onClick={() => patch({ source: "server" })}>
+            <b>サーバー（無料枠）</b>
+            <small>仙人アカウントで、1日5回まで使えます。APIキーは不要です。</small>
+          </button>
+          <button
+            className={`src-card ${settings.source === "own" ? "on" : ""}`}
+            onClick={() => {
+              if (!settings.apiKey) setKeyOpen(true);
+              else patch({ source: "own" });
+            }}
+          >
+            <b>自分のAPIキー</b>
+            <small>{settings.apiKey ? "Groqのキーを使います。回数の制限はありません。" : "キーの登録が必要です。登録すると制限なく使えます。"}</small>
+          </button>
+        </div>
+        {settings.source === "server" && (
+          <div className="src-meter">
+            <QuotaMeter quota={quota} />
+          </div>
+        )}
+      </SetGroup>
       <SetGroup title="接続">
         <SetRow label="Groq APIキー" desc={settings.apiKey ? `設定済み（${masked}）` : "未設定（連携アカウントの無料枠を使えます）"} onClick={() => setKeyOpen(true)} />
         <SetRow
@@ -2641,9 +2930,10 @@ function SettingsPage({
 
 /* ---------- 使用状況 ---------- */
 
-function UsagePage({ usage, chatCount }: { usage: Usage; chatCount: number }) {
+function UsagePage({ usage, chatCount, quota }: { usage: Usage; chatCount: number; quota: QuotaInfo | null }) {
   return (
-    <PageShell title="使用状況" desc={`${usage.month} の、この端末での利用記録`}>
+    <PageShell title="使用状況" desc={`${usage.month} の利用量`}>
+      <QuotaMeter quota={quota} />
       <div className="stat-grid">
         {[
           [String(usage.sent), "送った質問"],
@@ -2691,6 +2981,7 @@ function HelpPage() {
 
 type PagesProps = {
   view: Exclude<View, "chat">;
+  quota: QuotaInfo | null;
   data: Data;
   settings: Settings;
   patch: (p: Partial<Settings>) => void;
@@ -2733,6 +3024,7 @@ function Pages(p: PagesProps) {
       return (
         <SettingsPage
           settings={p.settings}
+          quota={p.quota}
           patch={p.patch}
           flash={p.flash}
           onClearHistory={p.onClearHistory}
@@ -2740,9 +3032,11 @@ function Pages(p: PagesProps) {
         />
       );
     case "usage":
-      return <UsagePage usage={p.data.usage} chatCount={p.data.chats.length} />;
+      return <UsagePage usage={p.data.usage} chatCount={p.data.chats.length} quota={p.quota} />;
     case "help":
       return <HelpPage />;
+    case "code":
+      return <CodePage route={routeOf(p.settings)} model={MODES[p.settings.mode].model} flash={p.flash} />;
   }
 }
 
@@ -2752,7 +3046,7 @@ function Pages(p: PagesProps) {
 
 /** 会話の内容から、AI に付けてもらうタイトルを決めて保存する */
 async function autoTitle(
-  apiKey: string,
+  route: Route,
   chatId: number,
   userText: string,
   replyText: string,
@@ -2760,11 +3054,51 @@ async function autoTitle(
 ) {
   const fallback = userText.replace(/\s+/g, " ").trim().slice(0, 16) || NEW_TITLE;
   try {
-    const t = await makeTitle(apiKey, MODES[0].model, userText, replyText);
+    const t = await makeTitle(route, MODES[0].model, userText, replyText);
     setTitle(chatId, t || fallback, true);
   } catch {
     setTitle(chatId, fallback, true);
   }
+}
+
+/* 今日の利用量（残り回数のメーター） */
+function QuotaMeter({ quota }: { quota: QuotaInfo | null }) {
+  if (!quota) return <p className="meter-note">仙人アカウントに連携すると、今日の利用量を確認できます。</p>;
+  if (quota.ownKey) {
+    return (
+      <div className="meter-card">
+        <div className="meter-top">
+          <b>自分のAPIキー</b>
+          <span>制限なし</span>
+        </div>
+        <div className="meter">
+          <span style={{ width: "100%" }} className="ok" />
+        </div>
+        <small>自分のGroq APIキーを使うと、回数の制限はありません。</small>
+      </div>
+    );
+  }
+  const left = Math.max(0, quota.limit - quota.used);
+  const pct = Math.min(100, Math.round((quota.used / quota.limit) * 100));
+  const tone = left === 0 ? "full" : pct >= 60 ? "warn" : "ok";
+  return (
+    <div className="meter-card">
+      <div className="meter-top">
+        <b>今日のサーバー利用</b>
+        <span>
+          残り {left} / {quota.limit} 回
+        </span>
+      </div>
+      <div className="meter">
+        <span style={{ width: `${pct}%` }} className={tone} />
+      </div>
+      <small>
+        {left === 0
+          ? "今日の無料回数を使い切りました。毎日0:00（日本時間）に戻ります。自分のAPIキーを使うと続けられます。"
+          : "毎日0:00（日本時間）にリセットされます。"}
+      </small>
+    </div>
+  );
 }
 
 /* アカウントの確認（名前・メール・ポイント・今日の利用回数） */
@@ -2817,16 +3151,7 @@ function AccountModal({ open, onClose }: { open: boolean; onClose: () => void })
             value={info.email ? `${info.email}${info.email_verified ? "（確認済み）" : "（未確認）"}` : "—"}
           />
           <InfoRow label="ポイント" value={info.points !== undefined ? `${info.points.toLocaleString()} pt` : "—"} />
-          <InfoRow
-            label="今日のAI利用"
-            value={
-              quota
-                ? quota.ownKey
-                  ? "自分のAPIキーを使用中（無制限）"
-                  : `残り ${Math.max(0, quota.limit - quota.used)} / ${quota.limit} 回`
-                : "—"
-            }
-          />
+          <QuotaMeter quota={quota} />
         </div>
       )}
       <div className="modal-actions">
@@ -2864,6 +3189,7 @@ async function saveToAccount(s: Settings) {
         notifyAuto: s.notifyAuto,
         saveHistory: s.saveHistory,
         plan: s.plan,
+        source: s.source,
       }),
     });
     if (s.apiKey) {
@@ -2906,6 +3232,7 @@ export default function App() {
   const [retryNote, setRetryNote] = useState(false);
   const [loginState, setLoginState] = useState<AccountState>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [quota, setQuota] = useState<QuotaInfo | null>(null);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<number | null>(null);
@@ -2979,6 +3306,7 @@ export default function App() {
       .then(async (r) => {
         if (!r.ok) return null;
         const j = await r.json();
+        if (j?.quota) setQuota(j.quota);
         return j?.user ? { loggedIn: true, name: String(j.user.name ?? "") } : null;
       })
       .catch(() => null)
@@ -2986,6 +3314,15 @@ export default function App() {
     if (err) window.setTimeout(() => flash(LOGIN_ERRORS[err] ?? "ログインできませんでした"), 300);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /* 今日の利用量を取り直す（メーターの表示用） */
+  const refreshQuota = () =>
+    fetch("/api/me", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.quota) setQuota(j.quota);
+      })
+      .catch(() => undefined);
 
   const patchSettings = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const openSetup = () => patchSettings({ onboarded: false });
@@ -3087,9 +3424,10 @@ export default function App() {
   ) => {
     const s = settingsRef.current;
     const mode = MODES[s.mode] ?? MODES[0];
-    const { messages } = toApiMessages(system, history);
-    const model = mode.model;
-    const reasoning = mode.reasoning;
+    const { messages, hasImage } = toApiMessages(system, history);
+    // 画像があるときは、画像を読めるモデルを使う（そのときは思考表示なし）
+    const model = hasImage ? VISION_MODEL : mode.model;
+    const reasoning = !hasImage && mode.reasoning;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     runningRef.current = chatId;
@@ -3101,7 +3439,7 @@ export default function App() {
 
     try {
       await streamChat({
-        apiKey: s.apiKey,
+        route: routeOf(s),
         model,
         messages,
         reasoning,
@@ -3142,10 +3480,11 @@ export default function App() {
       const userText = [...history].reverse().find((x) => x.role === "user")?.text ?? "";
       if (chat && !chat.titled && userText) {
         setTitle(chatId, userText.slice(0, 16), false);
-        await autoTitle(s.apiKey, chatId, userText, finalText, setTitle);
+        await autoTitle(routeOf(s), chatId, userText, finalText, setTitle);
       }
     }
 
+    void refreshQuota();
     if (!failed && opts.notice === "reply" && s.notifyReply && document.hidden) {
       notify("返信が届きました", finalText.slice(0, 60));
     }
@@ -3349,7 +3688,7 @@ export default function App() {
     const r = real.find((m) => m.role === "assistant")?.text ?? "";
     if (u) {
       setTitle(id, u.slice(0, 16), false);
-      void autoTitle(settingsRef.current.apiKey, id, u, r, setTitle);
+      void autoTitle(routeOf(settingsRef.current), id, u, r, setTitle);
     }
   };
 
@@ -3364,7 +3703,7 @@ export default function App() {
     );
     let text = "";
     await streamChat({
-      apiKey: s.apiKey,
+      route: routeOf(s),
       model,
       messages,
       signal,
@@ -3379,6 +3718,7 @@ export default function App() {
   };
 
   const handlers: Handlers = {
+    source: settings.source,
     onSend: (t, atts) => {
       send(t, atts, replyTo ?? undefined);
       setReplyTo(null);
@@ -3577,6 +3917,7 @@ export default function App() {
           ) : (
             <Pages
               view={view}
+              quota={quota}
               data={data}
               settings={settings}
               patch={patchSettings}
@@ -3619,6 +3960,7 @@ export default function App() {
           onClose={() => setVoiceOpen(false)}
           ask={askVoice}
           speakOn={settings.speak}
+          source={settings.source}
           onSeconds={(sec) => setData((d) => ({ ...d, usage: bump(d.usage, 0, 0, sec) }))}
           onFinish={saveVoiceChat}
         />

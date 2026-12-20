@@ -1,7 +1,8 @@
 /* ==========================================================
    AI との通信・添付ファイルの読み込み
-   - 自分の Groq APIキーがあれば、Groq へ直接送る
-   - APIキーが空なら、仙人アカウント経由の /api/chat（運営のキー・1日の無料回数）を使う
+   利用先は2つ：
+   - own：自分の Groq APIキー（端末に保存したキーで直接送る）
+   - server：仙人アカウント経由（運営のキー・1日の無料回数）
    ========================================================== */
 import type { Att, Msg } from "./store";
 
@@ -12,7 +13,6 @@ const PROXY = "/api/chat";
  * 使うモデル。Groq のモデルは廃止されることがあるので、
  * 「モデルが見つからない（404）」と出たら https://console.groq.com/docs/models で
  * 現在使えるモデル名に書き換えてください。
- * 2026年7月：llama-3.x / qwen3 / llama-4 は廃止済み。
  */
 export const MODES = [
   { label: "ファスト", desc: "すばやく答えます", model: "openai/gpt-oss-20b", reasoning: false },
@@ -20,14 +20,26 @@ export const MODES = [
   { label: "Pro", desc: "高度な推論を行います", model: "openai/gpt-oss-120b", reasoning: false },
 ] as const;
 
+/** 画像を読めるモデル（画像を添付したときだけ使う） */
+export const VISION_MODEL = "qwen/qwen3.8-27b";
+const MAX_IMAGES = 5;
+
 export const DEFAULT_SYSTEM =
   "あなたは親切なアシスタントです。日本語で、分かりやすく簡潔に答えてください。コードは Markdown のコードブロックで書いてください。";
 
-export type ApiMsg = { role: "system" | "user" | "assistant"; content: string };
+type ImagePart = { type: "image_url"; image_url: { url: string } };
+type TextPart = { type: "text"; text: string };
+export type ApiMsg = { role: "system" | "user" | "assistant"; content: string | Array<TextPart | ImagePart> };
 
-const endpoint = (apiKey: string) => (apiKey ? `${GROQ_BASE}/chat/completions` : PROXY);
-const headers = (apiKey: string): Record<string, string> =>
-  apiKey ? { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
+/** 送り先。apiKey があれば Groq へ直接、なければ仙人アカウント経由（source で運営キーか保存キーかを決める） */
+export type Route = { apiKey: string; source: "own" | "server" };
+
+export const routeOf = (s: { apiKey: string; source: "own" | "server" }): Route =>
+  s.source === "own" && s.apiKey ? { apiKey: s.apiKey, source: "own" } : { apiKey: "", source: s.source };
+
+const endpoint = (r: Route) => (r.apiKey ? `${GROQ_BASE}/chat/completions` : PROXY);
+const headers = (r: Route): Record<string, string> =>
+  r.apiKey ? { Authorization: `Bearer ${r.apiKey}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
 
 async function errorOf(res: Response): Promise<string> {
   let msg = "";
@@ -52,7 +64,7 @@ export async function checkKey(apiKey: string): Promise<true> {
 
 /** 返答を少しずつ受け取る（ストリーミング） */
 export async function streamChat(opts: {
-  apiKey: string;
+  route: Route;
   model: string;
   messages: ApiMsg[];
   reasoning?: boolean;
@@ -62,10 +74,11 @@ export async function streamChat(opts: {
 }): Promise<void> {
   const body: Record<string, unknown> = { model: opts.model, messages: opts.messages, stream: true, temperature: 0.7 };
   if (opts.reasoning) body.reasoning_format = "parsed";
+  if (!opts.route.apiKey) body.source = opts.route.source;
 
-  const res = await fetch(endpoint(opts.apiKey), {
+  const res = await fetch(endpoint(opts.route), {
     method: "POST",
-    headers: headers(opts.apiKey),
+    headers: headers(opts.route),
     body: JSON.stringify(body),
     signal: opts.signal,
     credentials: "same-origin",
@@ -99,12 +112,14 @@ export async function streamChat(opts: {
   }
 }
 
-/** 一度だけ、まとめて答えをもらう（タイトル作成など。回数には数えない） */
-export async function completeOnce(apiKey: string, model: string, messages: ApiMsg[], maxTokens = 60): Promise<string> {
-  const res = await fetch(endpoint(apiKey), {
+/** 一度だけ、まとめて答えをもらう（タイトル作成など。サーバーの回数には数えない） */
+export async function completeOnce(route: Route, model: string, messages: ApiMsg[], maxTokens = 60): Promise<string> {
+  const body: Record<string, unknown> = { model, messages, max_tokens: maxTokens, temperature: 0.3, stream: false };
+  if (!route.apiKey) body.source = route.source;
+  const res = await fetch(endpoint(route), {
     method: "POST",
-    headers: headers(apiKey),
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.3, stream: false }),
+    headers: headers(route),
+    body: JSON.stringify(body),
     credentials: "same-origin",
   });
   if (!res.ok) throw new Error(await errorOf(res));
@@ -113,7 +128,7 @@ export async function completeOnce(apiKey: string, model: string, messages: ApiM
 }
 
 /** 会話の内容から、AI に短いタイトルを付けてもらう */
-export async function makeTitle(apiKey: string, model: string, userText: string, replyText: string): Promise<string> {
+export async function makeTitle(route: Route, model: string, userText: string, replyText: string): Promise<string> {
   const prompt: ApiMsg[] = [
     {
       role: "system",
@@ -125,7 +140,7 @@ export async function makeTitle(apiKey: string, model: string, userText: string,
       content: `ユーザー: ${userText.slice(0, 300)}\nアシスタント: ${replyText.slice(0, 300)}`,
     },
   ];
-  const raw = await completeOnce(apiKey, model, prompt, 40);
+  const raw = await completeOnce(route, model, prompt, 40);
   return raw
     .split("\n")[0]
     .replace(/^["'「『【]+|["'」』】]+$/g, "")
@@ -144,14 +159,14 @@ function readImage(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      // 保存を軽くするため、長い辺を1280pxまでに縮める
-      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      // 画像の細部が読めるよう、長い辺は1536pxまで残す
+      const scale = Math.min(1, 1536 / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * scale);
       c.height = Math.round(img.height * scale);
       c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.85));
+      resolve(c.toDataURL("image/jpeg", 0.9));
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -189,20 +204,36 @@ function textOf(m: Msg): string {
 
 /**
  * 会話履歴を API 用に変換する。
- * 画像は、現在この版では読み取れる画像モデルがないため、ファイル名だけ伝える。
+ * 画像は「最後に画像を送った発言」の分だけを送る（最大5枚）。画像があれば hasImage を返す。
  */
-export function toApiMessages(system: string, history: Msg[]): { messages: ApiMsg[] } {
-  const recent = history.filter((m) => !m.error && (m.text || (m.atts && m.atts.length)));
+export function toApiMessages(system: string, history: Msg[]): { messages: ApiMsg[]; hasImage: boolean } {
+  const recent = history.filter((m) => !m.error && (m.text || (m.atts && m.atts.length))).slice(-30);
+  const hasImgAtt = (m: Msg) => (m.atts ?? []).some((a) => a.kind === "image" && !!a.url);
+  let lastImg = -1;
+  for (let i = recent.length - 1; i >= 0; i--) {
+    if (recent[i].role === "user" && hasImgAtt(recent[i])) {
+      lastImg = i;
+      break;
+    }
+  }
+  let hasImage = false;
   const messages: ApiMsg[] = [{ role: "system", content: system }];
-  recent.slice(-30).forEach((m) => {
-    const notes =
-      m.role === "user"
-        ? (m.atts ?? [])
-            .filter((a) => a.kind === "image")
-            .map((a) => `[画像: ${a.name}]（この版では画像の中身は読み取れません）`)
-            .join("\n")
-        : "";
-    messages.push({ role: m.role, content: [textOf(m), notes].filter(Boolean).join("\n") });
+  recent.forEach((m, i) => {
+    const text = textOf(m);
+    if (i === lastImg) {
+      const imgs = (m.atts ?? []).filter((a) => a.kind === "image" && a.url).slice(0, MAX_IMAGES);
+      hasImage = true;
+      messages.push({
+        role: "user",
+        content: [
+          { type: "text", text: text || "この画像について教えてください" },
+          ...imgs.map((a) => ({ type: "image_url" as const, image_url: { url: a.url! } })),
+        ],
+      });
+      return;
+    }
+    const note = m.role === "user" && hasImgAtt(m) ? "\n[過去に添付した画像は省略されています]" : "";
+    messages.push({ role: m.role, content: text + note });
   });
-  return { messages };
+  return { messages, hasImage };
 }

@@ -74,6 +74,8 @@ export type Settings = {
   saveHistory: boolean;
   plan: Plan;
   onboarded: boolean;
+  /** AI の利用先：自分のAPIキー（own）／サーバーの無料枠（server） */
+  source: "own" | "server";
 };
 
 export type Usage = { month: string; sent: number; images: number; voiceSec: number };
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
   saveHistory: true,
   plan: "free",
   onboarded: false,
+  source: "server",
 };
 
 export const thisMonth = () => {

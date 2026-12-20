@@ -25,6 +25,7 @@ const CONFIG = {
 
 import { handleData, upsertUser, type DataEnv } from "./data";
 import { accountStatus, handleChat } from "./chat";
+import { handleTranscribe } from "./transcribe";
 
 export interface Env extends DataEnv {
   /** wrangler secret put SENNIN_CLIENT_SECRET */
@@ -269,6 +270,13 @@ export default {
       if (req.method === "GET" && url.pathname === "/auth/callback") return await callback(env, req, url);
       if (req.method === "POST" && url.pathname === "/auth/logout") return await logout(env, req);
       if (req.method === "GET" && url.pathname === "/api/me") return await me(env, req);
+      if (req.method === "POST" && url.pathname === "/api/transcribe") {
+        const cur = await currentSession(env, req);
+        if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);
+        const res = await handleTranscribe(req, env, cur.session.sub);
+        if (cur.setCookie) res.headers.append("Set-Cookie", cur.setCookie);
+        return res;
+      }
       if (req.method === "POST" && url.pathname === "/api/chat") {
         const cur = await currentSession(env, req);
         if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);

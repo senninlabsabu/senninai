@@ -13,9 +13,11 @@ export interface ChatEnv extends DataEnv {
 
 const GROQ = "https://api.groq.com/openai/v1/chat/completions";
 const FREE_LIMIT = 5;
-const MAX_BODY = 2_000_000;
+/** 画像を読むモデル（画像つきの送信だけで使う） */
+const VISION_MODEL = "qwen/qwen3.8-27b";
+const MAX_BODY = 8_000_000;
 /** 中継を許可するモデル（クライアントから任意のモデルを使わせない） */
-const ALLOWED_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"];
+const ALLOWED_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", VISION_MODEL];
 
 const dayOf = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
@@ -71,12 +73,16 @@ export async function handleChat(req: Request, env: ChatEnv, sub: string): Promi
   if (typeof body.max_tokens === "number") payload.max_tokens = body.max_tokens;
   if (body.reasoning_format === "parsed") payload.reasoning_format = "parsed";
 
-  let key = await groqKeyOf(env, sub);
-  if (!key) {
-    // 運営のキーを使うのは、ストリーミングの応答（チャット・音声）だけ。タイトル作成などは数えない
+  // 利用先：own は保存した自分のキー（制限なし）、server は運営のキー（1日の無料回数）
+  let key = "";
+  if (body.source === "own") {
+    key = (await groqKeyOf(env, sub)) ?? "";
+    if (!key) return json({ error: { message: "保存された自分のAPIキーがありません。設定から登録してください" } }, 400);
+  } else {
+    // 運営のキーを数えるのは、ストリーミングの応答（チャット・音声）だけ。タイトル作成などは数えない
     if (stream && !(await takeFreeRun(env, sub))) {
       return json(
-        { error: { message: `今日の無料回数（${FREE_LIMIT}回）を使い切りました。明日また使えます。自分のGroq APIキーを設定すると、制限なく使えます` } },
+        { error: { message: `今日の無料回数（${FREE_LIMIT}回）を使い切りました。明日また使えます。自分のGroq APIキーを使うと、制限なく使えます` } },
         429,
       );
     }

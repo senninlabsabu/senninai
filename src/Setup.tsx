@@ -95,7 +95,14 @@ export function Setup({
   };
 
   const finish = () => {
-    onFinish({ ...initial, name: name.trim(), apiKey: skipKey ? "" : key.trim(), mode, onboarded: true });
+    onFinish({
+      ...initial,
+      name: name.trim(),
+      apiKey: skipKey ? "" : key.trim(),
+      source: skipKey ? "server" : "own",
+      mode,
+      onboarded: true,
+    });
   };
 
   return (
