@@ -15,18 +15,19 @@
   "license": "ISC",
   "dependencies": {
     "@libsql/client": "^0.18.0",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
     "border-beam": "^1.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "thinking-orbs": "^0.3.2",
+    "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "voice-glow": "^0.5.0",
     "voice-ring": "^0.2.0"
   },
   "devDependencies": {
-    "@types/react": "^18.3.33",
-    "@types/react-dom": "^18.3.7",
     "wrangler": "^4.176.0"
   },
   "private": true,
