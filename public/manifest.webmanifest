@@ -1,6 +1,6 @@
 {
-  "name": "sennin ai by sennin",
-  "short_name": "senninai",
+  "name": "Claude",
+  "short_name": "Claude",
   "description": "チャットと音声で、いつでも質問できるアプリ",
   "start_url": "/",
   "scope": "/",

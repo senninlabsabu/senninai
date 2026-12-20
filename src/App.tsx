@@ -2682,6 +2682,39 @@ async function autoTitle(
   }
 }
 
+/* 仙人アカウントのログイン状態（null は確認中） */
+type AccountState = { loggedIn: boolean; name: string } | null;
+
+const LOGIN_ERRORS: Record<string, string> = {
+  state_mismatch: "ログインの確認に失敗しました。もう一度お試しください",
+  access_denied: "ログインがキャンセルされました",
+};
+
+/* 設定の内容を、仙人アカウント側（Turso）にも保存する */
+async function saveToAccount(s: Settings) {
+  const json = { "Content-Type": "application/json" };
+  try {
+    await fetch("/api/settings", {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({
+        name: s.name,
+        mode: s.mode,
+        speak: s.speak,
+        notifyReply: s.notifyReply,
+        notifyAuto: s.notifyAuto,
+        saveHistory: s.saveHistory,
+        plan: s.plan,
+      }),
+    });
+    if (s.apiKey) {
+      await fetch("/api/groq-key", { method: "PUT", headers: json, body: JSON.stringify({ key: s.apiKey }) });
+    }
+  } catch {
+    /* 通信に失敗しても、この端末では使い続けられる */
+  }
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [data, setData] = useState<Data>(loadData);
@@ -2712,6 +2745,7 @@ export default function App() {
   const online = useOnline();
   const offlineBar = usePresence(!online, 320);
   const [retryNote, setRetryNote] = useState(false);
+  const [loginState, setLoginState] = useState<AccountState>(null);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<number | null>(null);
@@ -2728,7 +2762,9 @@ export default function App() {
   settingsRef.current = settings;
   dataRef.current = data;
 
-  const needSetup = !settings.onboarded || !settings.apiKey;
+  // 確認中は何も出さない。未ログインなら、新規登録（初期設定）から始める
+  const needSetup =
+    loginState !== null && (!settings.onboarded || !settings.apiKey || !loginState.loggedIn);
   const hasKey = !!settings.apiKey;
 
   /* 表示に使う「いま開いているチャット」（まだ送っていない新しいチャットは仮の箱で持つ） */
@@ -2772,6 +2808,22 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 1600);
   };
+
+  /* 仙人アカウントのログイン状態を確かめる。ログインに失敗して戻ってきた場合は、理由を出す */
+  useEffect(() => {
+    const err = new URLSearchParams(window.location.search).get("login_error");
+    if (err) window.history.replaceState(null, "", "/");
+    fetch("/api/me", { credentials: "same-origin" })
+      .then(async (r) => {
+        if (!r.ok) return null;
+        const j = await r.json();
+        return j?.user ? { loggedIn: true, name: String(j.user.name ?? "") } : null;
+      })
+      .catch(() => null)
+      .then((a) => setLoginState(a ?? { loggedIn: false, name: "" }));
+    if (err) window.setTimeout(() => flash(LOGIN_ERRORS[err] ?? "ログインできませんでした"), 300);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const patchSettings = (p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p }));
   const openSetup = () => patchSettings({ onboarded: false });
@@ -3255,10 +3307,12 @@ export default function App() {
     setQuery("");
   };
 
-  const logout = () => {
+  const logout = async () => {
     setLogoutOpen(false);
+    await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+    setLoginState({ loggedIn: false, name: "" });
     patchSettings({ apiKey: "", onboarded: false });
-    flash("ログアウトしました。APIキーを削除しました");
+    flash("ログアウトしました");
   };
 
   const clearHistory = () => {
@@ -3274,8 +3328,11 @@ export default function App() {
       {!splash && needSetup && (
         <Setup
           initial={settings}
+          loggedIn={!!loginState?.loggedIn}
+          accountName={loginState?.name ?? ""}
           onFinish={(s) => {
             setSettings(s);
+            void saveToAccount(s);
             flash("準備できました");
           }}
         />
@@ -3406,7 +3463,7 @@ export default function App() {
         <Lightbox att={lightbox} onClose={() => setLightbox(null)} />
 
         <Modal open={logoutOpen} title="ログアウトしますか？" onClose={() => setLogoutOpen(false)}>
-          <p className="modal-text">この端末からAPIキーを削除します。チャットの履歴は残ります。</p>
+          <p className="modal-text">この端末からログアウトします。アカウントの履歴は残ります。</p>
           <div className="modal-actions">
             <button className="ghost-pill sm" onClick={() => setLogoutOpen(false)}>
               キャンセル

@@ -7,13 +7,14 @@ const BASE = "https://api.groq.com/openai/v1";
 
 /*
  * 使うモデル。Groq のモデル一覧は変わることがあるので、
+ * 2026年8月16日に llama-3.1-8b-instant / llama-3.3-70b-versatile は廃止された。
  * 「モデルが見つからない」と出たら https://console.groq.com/docs/models で
  * 現在使えるモデル名に書き換えてください。
  */
 export const MODES = [
-  { label: "ファスト", desc: "すばやく答えます", model: "llama-3.1-8b-instant", reasoning: false },
-  { label: "思考", desc: "じっくり考えて答えます", model: "qwen/qwen3-32b", reasoning: true },
-  { label: "Pro", desc: "高度な推論を行います", model: "llama-3.3-70b-versatile", reasoning: false },
+  { label: "ファスト", desc: "すばやく答えます", model: "openai/gpt-oss-20b", reasoning: false },
+  { label: "思考", desc: "じっくり考えて答えます", model: "qwen/qwen3.6-27b", reasoning: true },
+  { label: "Pro", desc: "高度な推論を行います", model: "openai/gpt-oss-120b", reasoning: false },
 ] as const;
 
 /** 画像を含むときに使うモデル（画像を読めるモデル） */

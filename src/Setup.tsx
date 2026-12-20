@@ -41,20 +41,36 @@ export function Splash({ onDone }: { onDone: () => void }) {
 }
 
 /* ==========================================================
-   初期設定（名前 → APIキー → 既定のモデル）
+   初期設定（仙人アカウント → 名前 → APIキー → 既定のモデル）
    ========================================================== */
-const STEPS = ["はじめに", "APIキー", "モデル"];
+const STEPS = ["アカウント", "はじめに", "APIキー", "モデル"];
 
-export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: Settings) => void }) {
+export function Setup({
+  initial,
+  loggedIn,
+  accountName,
+  onFinish,
+}: {
+  initial: Settings;
+  loggedIn: boolean;
+  accountName: string;
+  onFinish: (s: Settings) => void;
+}) {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
-  const [name, setName] = useState(initial.name);
+  const [name, setName] = useState(initial.name || accountName);
   const [key, setKey] = useState(initial.apiKey);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [keyOk, setKeyOk] = useState(!!initial.apiKey);
   const [keyErr, setKeyErr] = useState("");
   const [mode, setMode] = useState(initial.mode);
+
+  // アカウントの確認が遅れて届いたときは、名前の空欄に反映する
+  useEffect(() => {
+    if (!name && accountName) setName(accountName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountName]);
 
   const go = (n: number) => {
     setDir(n > step ? 1 : -1);
@@ -96,8 +112,33 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
         <div className="setup-body" key={step} style={{ "--dir": dir } as CSSProperties}>
           {step === 0 && (
             <>
+              <h2>仙人アカウントで登録</h2>
+              {!loggedIn ? (
+                <>
+                  <p className="setup-sub">
+                    アカウントをお持ちの方はログイン、お持ちでない方は新規登録してください。登録したアカウントで、チャットの履歴を端末をまたいで使えます。
+                  </p>
+                  <a className="pill-btn" href="/auth/login">
+                    仙人アカウントで続ける
+                  </a>
+                </>
+              ) : (
+                <>
+                  <p className="setup-sub">
+                    <b>{accountName || "ユーザー"}</b> さんとして連携しています。次へ進んでください。
+                  </p>
+                  <p className="setup-ok">
+                    <I.CheckIcon size={15} /> 連携済み
+                  </p>
+                </>
+              )}
+            </>
+          )}
+
+          {step === 1 && (
+            <>
               <h2>はじめまして</h2>
-              <p className="setup-sub">まずはお名前を教えてください。あとから設定で変えられます。</p>
+              <p className="setup-sub">お名前を教えてください。あとから設定で変えられます。</p>
               <label className="field">
                 <span>お名前（任意）</span>
                 <input
@@ -111,7 +152,7 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
             </>
           )}
 
-          {step === 1 && (
+          {step === 2 && (
             <>
               <h2>APIキーを入れる</h2>
               <p className="setup-sub">
@@ -119,7 +160,7 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
                 <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
                   Groq でキーを作成
                 </a>
-                して、ここに貼り付けてください。キーはこの端末にだけ保存されます。
+                して、ここに貼り付けてください。キーはアカウントに暗号化して保存されます。
               </p>
               <label className="field">
                 <span>APIキー</span>
@@ -134,7 +175,6 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
                   placeholder="gsk_..."
                   autoComplete="off"
                   spellCheck={false}
-                  autoFocus
                 />
               </label>
               <div className="setup-row">
@@ -154,7 +194,7 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
               <h2>使うモデルを選ぶ</h2>
               <p className="setup-sub">あとから入力欄の「モデル」で切り替えられます。</p>
@@ -181,10 +221,10 @@ export function Setup({ initial, onFinish }: { initial: Settings; onFinish: (s: 
           ) : (
             <span />
           )}
-          {step < 2 ? (
+          {step < STEPS.length - 1 ? (
             <button
               className="pill-btn sm"
-              disabled={step === 1 && !keyOk}
+              disabled={(step === 0 && !loggedIn) || (step === 2 && !keyOk)}
               onClick={() => go(step + 1)}
             >
               次へ
