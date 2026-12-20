@@ -14,7 +14,7 @@ const CONFIG = {
   /* トークン交換・ユーザー情報の API（sennin-account-api） */
   accountApi: "https://sennin-account-api.xianrendesu.workers.dev",
   /* 仙人アカウントの開発者設定で発行された client_id（sa_ で始まる） */
-  clientId: "sa_r5YtSD7tMxpxMnGBB37P7g",
+  clientId: "REPLACE_WITH_CLIENT_ID",
   /* 要求するスコープ（アプリに許可されているものだけ） */
   scope: "profile email points:read",
   /** 認可の途中経過を入れる Cookie の有効秒数 */
