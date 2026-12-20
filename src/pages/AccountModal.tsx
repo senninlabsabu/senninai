@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { InfoRow } from "./UsagePage";
 import { MeInfo } from "../types";
 import { Modal } from "../components/ui";
@@ -104,12 +105,12 @@ export function AccountModal({ open, onClose }: { open: boolean; onClose: () => 
         </div>
       )}
       <div className="modal-actions">
-        <button className="ghost-pill sm" onClick={load} disabled={loading}>
+        <GlassBtn className="ghost-pill sm" onClick={load} disabled={loading}>
           更新
-        </button>
-        <button className="pill-btn sm" onClick={onClose}>
+        </GlassBtn>
+        <GlassBtn className="pill-btn sm" onClick={onClose}>
           閉じる
-        </button>
+        </GlassBtn>
       </div>
     </Modal>
   );

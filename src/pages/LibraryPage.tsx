@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { KIND_ICON } from "../constants";
 import { LIB_KINDS } from "../constants";
 import { Modal } from "../components/ui";
@@ -117,15 +118,15 @@ export function LibraryPage({ library, onDelete, flash }: { library: LibraryItem
           <>
             <div className="lib-body">{cur.body}</div>
             <div className="modal-actions">
-              <button
+              <GlassBtn
                 className="ghost-pill sm"
                 onClick={async () => {
                   flash((await copyText(cur.body)) ? "コピーしました" : "コピーできませんでした");
                 }}
               >
                 コピー
-              </button>
-              <button
+              </GlassBtn>
+              <GlassBtn
                 className="pill-btn sm danger-btn"
                 onClick={() => {
                   onDelete(cur.id);
@@ -134,7 +135,7 @@ export function LibraryPage({ library, onDelete, flash }: { library: LibraryItem
                 }}
               >
                 削除
-              </button>
+              </GlassBtn>
             </div>
           </>
         )}

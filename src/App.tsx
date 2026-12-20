@@ -1,3 +1,4 @@
+import { GlassBtn } from "./components/GlassBtn";
 import { Account } from "./types";
 import { AccountModal } from "./pages/AccountModal";
 import { AccountState } from "./types";
@@ -95,7 +96,23 @@ import {
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [data, setData] = useState<Data>(loadData);
-  const [splash, setSplash] = useState(true);
+  // ようこそのアニメーションは、この端末で最初に開いたときだけ表示する
+  const SPLASH_KEY = "chatmockup.splashSeen.v1";
+  const [splash, setSplash] = useState(() => {
+    try {
+      return localStorage.getItem(SPLASH_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const finishSplash = () => {
+    try {
+      localStorage.setItem(SPLASH_KEY, "1");
+    } catch {
+      /* 保存できなくても、この回は通常どおり進める */
+    }
+    setSplash(false);
+  };
   const [activeId, setActiveId] = useState(0);
   const [pendingProject, setPendingProject] = useState<number | null>(null);
   const [pendingBot, setPendingBot] = useState<number | null>(null);
@@ -561,12 +578,20 @@ export default function App() {
   latest.current = { runAutomation };
 
   useEffect(() => {
+    // 開いた瞬間には実行しない。開いたあとに来た設定時刻だけを実行する（アクセスしただけでチャットが始まらないように）
+    const boot = (() => {
+      const n = new Date();
+      return `${pad(n.getHours())}:${pad(n.getMinutes())}`;
+    })();
+    let armed = false;
     const tick = () => {
       const s = settingsRef.current;
       if (!s.apiKey || runningRef.current !== null) return;
       const now = new Date();
       const day = now.getDay();
       const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      if (hm !== boot) armed = true;
+      if (!armed) return;
       const today = ymd(now);
       const due = dataRef.current.automations.find(
         (a) =>
@@ -577,7 +602,6 @@ export default function App() {
       );
       if (due) latest.current?.runAutomation(due, today);
     };
-    tick();
     const t = window.setInterval(tick, 20000);
     return () => window.clearInterval(t);
   }, []);
@@ -734,7 +758,7 @@ export default function App() {
   return (
     <PreviewCtx.Provider value={preview}>
     <GlassCtx.Provider value={glass}>
-      {splash && <Splash onDone={() => setSplash(false)} />}
+      {splash && <Splash onDone={finishSplash} />}
       {!splash && needSetup && (
         <Setup
           initial={settings}
@@ -798,15 +822,15 @@ export default function App() {
 
         <main className="panel" aria-hidden={voiceOpen}>
           <header className="topbar">
-            <button className="circle-btn menu-btn" onClick={() => setSideOpen((o) => !o)} aria-label="サイドバーを開閉">
+            <GlassBtn className="circle-btn menu-btn" onClick={() => setSideOpen((o) => !o)} aria-label="サイドバーを開閉">
               <I.MenuIcon size={19} />
-            </button>
+            </GlassBtn>
             <div className="title" key={view === "chat" ? active.title : view}>
               {view === "chat" ? active.title : VIEW_TITLE[view]}
             </div>
-            <button className="circle-btn" onClick={() => newChat()} aria-label="新しいチャット">
+            <GlassBtn className="circle-btn" onClick={() => newChat()} aria-label="新しいチャット">
               <I.ComposeIcon size={18} />
-            </button>
+            </GlassBtn>
           </header>
 
           {view === "chat" ? (
@@ -880,12 +904,12 @@ export default function App() {
         <Modal open={logoutOpen} title="ログアウトしますか？" onClose={() => setLogoutOpen(false)}>
           <p className="modal-text">この端末からログアウトします。アカウントの履歴は残ります。</p>
           <div className="modal-actions">
-            <button className="ghost-pill sm" onClick={() => setLogoutOpen(false)}>
+            <GlassBtn className="ghost-pill sm" onClick={() => setLogoutOpen(false)}>
               キャンセル
-            </button>
-            <button className="pill-btn sm danger-btn" onClick={logout}>
+            </GlassBtn>
+            <GlassBtn className="pill-btn sm danger-btn" onClick={logout}>
               ログアウト
-            </button>
+            </GlassBtn>
           </div>
         </Modal>
 

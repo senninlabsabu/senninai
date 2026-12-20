@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { CODE_SYSTEM } from "../constants";
 import { CodeMsg } from "../types";
 import { Formatted } from "../components/Formatted";
@@ -192,16 +193,16 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
               </small>
             </div>
             <div className="row-btns">
-              <button className="ghost-pill sm" onClick={() => {
+              <GlassBtn className="ghost-pill sm" onClick={() => {
                 setFiles(null);
                 setMsgs([]);
                 setPending(null);
               }}>
                 別のzip
-              </button>
-              <button className="pill-btn sm" onClick={() => void download()}>
+              </GlassBtn>
+              <GlassBtn className="pill-btn sm" onClick={() => void download()}>
                 zipを書き出す
-              </button>
+              </GlassBtn>
             </div>
           </div>
 
@@ -222,12 +223,12 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
                 ))}
               </ul>
               <div className="modal-actions">
-                <button className="ghost-pill sm" onClick={() => setPending(null)}>
+                <GlassBtn className="ghost-pill sm" onClick={() => setPending(null)}>
                   破棄
-                </button>
-                <button className="pill-btn sm" onClick={apply}>
+                </GlassBtn>
+                <GlassBtn className="pill-btn sm" onClick={apply}>
                   適用する
-                </button>
+                </GlassBtn>
               </div>
             </div>
           )}
@@ -263,9 +264,9 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
               }}
             />
-            <button className="pill-btn sm" disabled={busy || !draft.trim()} onClick={() => void send()}>
+            <GlassBtn className="pill-btn sm" disabled={busy || !draft.trim()} onClick={() => void send()}>
               {busy ? "作成中…" : "依頼する"}
-            </button>
+            </GlassBtn>
           </div>
 
           <details className="file-tree">

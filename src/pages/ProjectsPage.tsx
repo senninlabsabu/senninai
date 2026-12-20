@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { Field } from "../components/ui";
 import { Modal } from "../components/ui";
 import { PageShell } from "../components/ui";
@@ -103,13 +104,13 @@ export function ProjectCard({
         </div>
       </div>
       <div className="card-foot">
-        <button className="ghost-pill sm" onClick={() => setOpen((o) => !o)}>
+        <GlassBtn className="ghost-pill sm" onClick={() => setOpen((o) => !o)}>
           {open ? "閉じる" : "チャット一覧"}
-        </button>
+        </GlassBtn>
         <div className="row-btns">
-          <button className="ghost-pill sm" onClick={() => onNewChat(p.id)}>
+          <GlassBtn className="ghost-pill sm" onClick={() => onNewChat(p.id)}>
             チャットを開始
-          </button>
+          </GlassBtn>
           <button className="icon-ghost" aria-label="プロジェクトを削除" title="削除" onClick={() => onDelete(p.id)}>
             <I.TrashIcon size={15} />
           </button>
@@ -154,10 +155,10 @@ export function ProjectsPage({
       title="プロジェクト"
       desc="テーマごとにチャットをまとめます"
       action={
-        <button className="pill-btn sm" onClick={() => setCreating(true)}>
+        <GlassBtn className="pill-btn sm" onClick={() => setCreating(true)}>
           <I.PlusIcon size={15} />
           <span>新規作成</span>
-        </button>
+        </GlassBtn>
       }
     >
       {projects.length === 0 ? (
@@ -189,12 +190,12 @@ export function ProjectsPage({
           <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="例：来年の春の旅行について" maxLength={60} />
         </Field>
         <div className="modal-actions">
-          <button className="ghost-pill sm" onClick={() => setCreating(false)}>
+          <GlassBtn className="ghost-pill sm" onClick={() => setCreating(false)}>
             キャンセル
-          </button>
-          <button className="pill-btn sm" disabled={!name.trim()} onClick={create}>
+          </GlassBtn>
+          <GlassBtn className="pill-btn sm" disabled={!name.trim()} onClick={create}>
             作成する
-          </button>
+          </GlassBtn>
         </div>
       </Modal>
     </PageShell>

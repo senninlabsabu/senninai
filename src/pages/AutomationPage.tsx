@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { FREQS } from "../constants";
 import { Field } from "../components/ui";
 import { Modal } from "../components/ui";
@@ -96,10 +97,10 @@ export function AutomationPage({
       title="自動化"
       desc="決まった時間に、AI が自動で質問に答えます（アプリを開いている間）"
       action={
-        <button className="pill-btn sm" onClick={() => setCreating(true)}>
+        <GlassBtn className="pill-btn sm" onClick={() => setCreating(true)}>
           <I.PlusIcon size={15} />
           <span>新規作成</span>
-        </button>
+        </GlassBtn>
       }
     >
       {automations.length === 0 ? (
@@ -117,9 +118,9 @@ export function AutomationPage({
                   {a.freq} {a.time} ・ {a.prompt}
                 </small>
               </span>
-              <button className="ghost-pill sm" onClick={() => onRun(a)}>
+              <GlassBtn className="ghost-pill sm" onClick={() => onRun(a)}>
                 今すぐ
-              </button>
+              </GlassBtn>
               <Switch
                 label={a.name}
                 on={a.on}
@@ -150,12 +151,12 @@ export function AutomationPage({
           <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </Field>
         <div className="modal-actions">
-          <button className="ghost-pill sm" onClick={() => setCreating(false)}>
+          <GlassBtn className="ghost-pill sm" onClick={() => setCreating(false)}>
             キャンセル
-          </button>
-          <button className="pill-btn sm" disabled={!name.trim()} onClick={create}>
+          </GlassBtn>
+          <GlassBtn className="pill-btn sm" disabled={!name.trim()} onClick={create}>
             作成する
-          </button>
+          </GlassBtn>
         </div>
       </Modal>
     </PageShell>

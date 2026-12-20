@@ -1,3 +1,4 @@
+import { GlassBtn } from "./GlassBtn";
 import { Formatted } from "./Formatted";
 import { ORB_STATE } from "../constants";
 import { VoicePhase } from "../types";
@@ -253,9 +254,9 @@ export function VoiceSheet({
     <section className={`voice-sheet ${open ? "open" : ""}`} aria-hidden={!open}>
       <header className="voice-top">
         <span className="voice-label">音声チャット</span>
-        <button className="circle-btn" onClick={onClose} aria-label="閉じる" tabIndex={open ? 0 : -1}>
+        <GlassBtn className="circle-btn" onClick={onClose} aria-label="閉じる" tabIndex={open ? 0 : -1}>
           <I.CloseIcon size={19} />
-        </button>
+        </GlassBtn>
       </header>
 
       <div className="voice-log" ref={logRef}>
@@ -297,9 +298,9 @@ export function VoiceSheet({
         <p className="voice-status" key={phase}>
           {label[phase]}
         </p>
-        <button className="ghost-pill" onClick={onClose}>
+        <GlassBtn className="ghost-pill" onClick={onClose}>
           テキストに戻る
-        </button>
+        </GlassBtn>
       </div>
     </section>
   );

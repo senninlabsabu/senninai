@@ -1,3 +1,4 @@
+import { GlassBtn } from "./GlassBtn";
 import { Account } from "../types";
 import { Anchor } from "../types";
 import { PLAN_LABEL } from "../constants";
@@ -126,7 +127,7 @@ export function AccountPop({
           <b>{PLAN_LABEL[account.plan]}</b>
           <small>表示用の区分です</small>
         </div>
-        <button
+        <GlassBtn
           className="pill-btn sm"
           onClick={() => {
             onView("plans");
@@ -134,7 +135,7 @@ export function AccountPop({
           }}
         >
           {account.plan === "pro" ? "プランを確認" : "プランを見る"}
-        </button>
+        </GlassBtn>
       </div>
 
       {rows.map(({ label, Icon, view }) => (

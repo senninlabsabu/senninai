@@ -1,3 +1,6 @@
+import { GlassCtx } from "../context";
+import { GlassBtn } from "./GlassBtn";
+import { GlassSwitch } from "./GlassSwitch";
 import { usePresence } from "../hooks/usePresence";
 import {
   createContext,
@@ -78,9 +81,9 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-title">
           <h3>{title}</h3>
-          <button className="circle-btn sm" onClick={onClose} aria-label="閉じる">
+          <GlassBtn className="circle-btn sm" onClick={onClose} aria-label="閉じる">
             <I.CloseIcon size={16} />
-          </button>
+          </GlassBtn>
         </div>
         {children}
       </div>
@@ -116,6 +119,8 @@ export function PageShell({ title, desc, action, children }: { title: string; de
 }
 
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  const glass = useContext(GlassCtx);
+  if (glass) return <GlassSwitch on={on} onChange={onChange} label={label} />;
   return (
     <button role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? "on" : ""}`} onClick={() => onChange(!on)}>
       <span className="knob" />

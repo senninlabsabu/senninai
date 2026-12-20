@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { BOTS } from "../constants";
 import { PageShell } from "../components/ui";
 import {
@@ -76,9 +77,9 @@ export function BotsPage({ onStart }: { onStart: (botId: number) => void }) {
             <small>{b.desc}</small>
             <div className="card-foot">
               <span />
-              <button className="ghost-pill sm" onClick={() => onStart(b.id)}>
+              <GlassBtn className="ghost-pill sm" onClick={() => onStart(b.id)}>
                 話しかける
-              </button>
+              </GlassBtn>
             </div>
           </div>
         ))}

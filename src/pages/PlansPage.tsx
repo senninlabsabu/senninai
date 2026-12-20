@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { PLANS } from "../constants";
 import { PageShell } from "../components/ui";
 import {
@@ -86,9 +87,9 @@ export function PlansPage({ plan, onPlan }: { plan: Plan; onPlan: (p: Plan) => v
               </ul>
               <div className="card-foot">
                 <span />
-                <button className={`${current ? "ghost-pill" : "pill-btn"} sm`} disabled={current} onClick={() => onPlan(p.id)}>
+                <GlassBtn className={`${current ? "ghost-pill" : "pill-btn"} sm`} disabled={current} onClick={() => onPlan(p.id)}>
                   {current ? "現在の区分" : "この区分にする"}
-                </button>
+                </GlassBtn>
               </div>
             </div>
           );

@@ -1,3 +1,4 @@
+import { GlassBtn } from "./GlassBtn";
 import { Formatted } from "./Formatted";
 import { Handlers } from "../types";
 import { ORB_STATE } from "../constants";
@@ -107,12 +108,12 @@ export function UserMessage({ m, editing, h }: { m: Msg; editing: boolean; h: Ha
           }}
         />
         <div className="edit-actions">
-          <button className="ghost-pill sm" onClick={h.onCancelEdit}>
+          <GlassBtn className="ghost-pill sm" onClick={h.onCancelEdit}>
             キャンセル
-          </button>
-          <button className="pill-btn sm" disabled={!draft.trim()} onClick={() => h.onSaveEdit(m.id, draft.trim())}>
+          </GlassBtn>
+          <GlassBtn className="pill-btn sm" disabled={!draft.trim()} onClick={() => h.onSaveEdit(m.id, draft.trim())}>
             保存して送信
-          </button>
+          </GlassBtn>
         </div>
       </div>
     );

@@ -1,3 +1,4 @@
+import { GlassBtn } from "../components/GlassBtn";
 import { Field } from "../components/ui";
 import { Modal } from "../components/ui";
 import { PageShell } from "../components/ui";
@@ -235,22 +236,22 @@ export function SettingsPage({
         </Field>
         {keyMsg && <p className="setup-err">{keyMsg}</p>}
         <div className="modal-actions">
-          <button className="ghost-pill sm" onClick={() => setKeyOpen(false)}>
+          <GlassBtn className="ghost-pill sm" onClick={() => setKeyOpen(false)}>
             キャンセル
-          </button>
-          <button className="pill-btn sm" disabled={!newKey.trim() || testing} onClick={saveKey}>
+          </GlassBtn>
+          <GlassBtn className="pill-btn sm" disabled={!newKey.trim() || testing} onClick={saveKey}>
             {testing ? "確認中…" : "接続テストして保存"}
-          </button>
+          </GlassBtn>
         </div>
       </Modal>
 
       <Modal open={clearOpen} title="すべての履歴を削除しますか？" onClose={() => setClearOpen(false)}>
         <p className="modal-text">チャットの履歴がすべて消えます。プロジェクトやライブラリは残ります。</p>
         <div className="modal-actions">
-          <button className="ghost-pill sm" onClick={() => setClearOpen(false)}>
+          <GlassBtn className="ghost-pill sm" onClick={() => setClearOpen(false)}>
             キャンセル
-          </button>
-          <button
+          </GlassBtn>
+          <GlassBtn
             className="pill-btn sm danger-btn"
             onClick={() => {
               setClearOpen(false);
@@ -259,7 +260,7 @@ export function SettingsPage({
             }}
           >
             削除する
-          </button>
+          </GlassBtn>
         </div>
       </Modal>
     </PageShell>

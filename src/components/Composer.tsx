@@ -190,7 +190,8 @@ export function Composer({
     <footer className="composer">
       <VoiceBeam stream={mic.stream} type="mobile" theme="dark" strength={0.8}>
         <BorderBeam size="md" colorVariant="mono" strength={0.45} active={busy} theme="dark">
-          <div className="card">
+          <div className={`card ${glass ? "is-glass" : ""}`} data-glass-host={glass ? "" : undefined}>
+            {glass && <GlassLayer material="clear" tint={0.25} />}
             {h.replyTo && (
               <div className="reply-chip">
                 <span className="reply-bar" />
