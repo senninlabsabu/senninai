@@ -497,15 +497,6 @@ export function followGlass(root: Element) {
   })
 }
 
-/** Injects GLASS_CSS once (React 19 hoists and dedupes `<style href precedence>`). */
-export function GlassStyles() {
-  return (
-    <style href="liquid-glass" precedence="default">
-      {GLASS_CSS}
-    </style>
-  )
-}
-
 export function GlassLayer({
   material = 'clear',
   droplet = 'none',
@@ -1325,7 +1316,6 @@ export function GlassLayer({
 
   return (
     <>
-      <GlassStyles />
       <canvas
         ref={canvasRef}
         aria-hidden
