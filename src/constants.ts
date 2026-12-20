@@ -86,9 +86,17 @@ export const ORB_STATE = { searching: "searching", breathing: "breathing" } as c
 
 export const SUGGESTIONS = ["週末のおすすめの過ごし方", "この文章を要約して", "旅行の持ち物リスト"];
 
-export const ATTACH_ITEMS: { label: string; desc: string; Icon: typeof I.ImageIcon; tone: string; pick: "photo" | "file" | "camera" | "audio" }[] = [
+export const ATTACH_ITEMS: {
+  label: string;
+  desc: string;
+  Icon: typeof I.ImageIcon;
+  tone: string;
+  pick: "photo" | "file" | "camera" | "audio" | "zip" | "github";
+}[] = [
   { label: "写真を追加", desc: "画像を選んで添付できます", Icon: I.ImageIcon, tone: "blue", pick: "photo" },
   { label: "ファイルを追加", desc: "テキストやコードのファイルを読み込みます", Icon: I.FileIcon, tone: "violet", pick: "file" },
+  { label: "zipを読み込む", desc: "ソースコードのzipを選び、チャットの中で直せます", Icon: I.FolderIcon, tone: "violet", pick: "zip" },
+  { label: "GitHubのリポジトリ", desc: "owner/repo を読み込み、変更をプルリクエストにできます", Icon: I.CodeIcon, tone: "violet", pick: "github" },
   { label: "カメラで撮影", desc: "その場で撮った写真を添付します", Icon: I.CameraIcon, tone: "amber", pick: "camera" },
   { label: "音声を文字に起こす", desc: "録音ファイルを文字にして入力欄へ入れます", Icon: I.MicIcon, tone: "blue", pick: "audio" },
 ];
@@ -135,6 +143,10 @@ export const FAQ = [
     a: "画像は見て答えます。テキストやコードのファイルは中身を読みます。PDF は名前だけが伝わります。",
   },
   {
+    q: "zipやGitHubのプロジェクトを直せますか？",
+    a: "「＋」から zip を選ぶか、GitHub のリポジトリ（owner/repo）を読み込むと、チャットの中で質問や修正を頼めます。変更案は「適用する」を押すまで反映されません。GitHub では、適用した変更をプルリクエストにできます（非公開のリポジトリとプルリクエストには、GitHub のトークンが必要です）。",
+  },
+  {
     q: "自動化はいつ動きますか？",
     a: "アプリを開いている間、設定した時刻に実行されます。結果はチャットに並び、通知をオンにすると知らせます。",
   },
@@ -161,13 +173,6 @@ export const FREQS = ["毎日", "平日", "毎週金曜"] as const;
 export const LIB_KINDS = ["すべて", "文書", "コード"];
 
 export const KIND_ICON: Record<string, typeof I.FileIcon> = { 文書: I.FileIcon, コード: I.CodeIcon };
-
-export const CODE_SYSTEM = `あなたはコード編集アシスタントです。ユーザーのプロジェクト（zip）のファイルを読み、依頼どおりに修正します。
-返答は次のJSONだけにしてください。前後に説明文やコードブロックを付けないこと。
-{"message": "変更内容の説明（日本語）", "files": [{"path": "相対パス", "content": "変更後のファイル全文"}]}
-- 変更・新規作成するファイルだけを files に入れ、content は必ず全文にしてください。
-- 既存の構成とコーディングスタイルに合わせてください。
-- 変更が不要なら files は空の配列にしてください。`;
 
 export const LOGIN_ERRORS: Record<string, string> = {
   state_mismatch: "ログインの確認に失敗しました。もう一度お試しください",

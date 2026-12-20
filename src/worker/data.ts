@@ -48,6 +48,11 @@ const SCHEMA = [
      count INTEGER NOT NULL DEFAULT 0,
      PRIMARY KEY (sub, day)
    )`,
+  `CREATE TABLE IF NOT EXISTS user_secrets (
+     sub TEXT PRIMARY KEY,
+     github_enc TEXT,
+     updated_at INTEGER NOT NULL
+   )`,
 ];
 
 let schemaReady: Promise<void> | null = null;
@@ -96,23 +101,28 @@ function fromB64u(text: string): Uint8Array {
   const s = atob(text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "="));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
-async function aesKey(secret: string): Promise<CryptoKey> {
-  const raw = await crypto.subtle.digest("SHA-256", enc.encode(`groq-key:${secret}`));
+/* 用途ごとに鍵を分ける。Groq のキーは従来どおり "groq-key"（既存の保存データを読めるように変えない） */
+async function aesKey(secret: string, purpose = "groq-key"): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest("SHA-256", enc.encode(`${purpose}:${secret}`));
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
-async function encryptKey(secret: string, plain: string): Promise<string> {
+async function encryptKey(secret: string, plain: string, purpose = "groq-key"): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secret), enc.encode(plain)));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesKey(secret, purpose), enc.encode(plain)));
   const out = new Uint8Array(12 + ct.length);
   out.set(iv, 0);
   out.set(ct, 12);
   return b64u(out);
 }
-async function decryptKey(secret: string, token: string): Promise<string> {
+async function decryptKey(secret: string, token: string, purpose = "groq-key"): Promise<string> {
   const raw = fromB64u(token);
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await aesKey(secret), raw.slice(12));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await aesKey(secret, purpose), raw.slice(12));
   return dec.decode(pt);
 }
+
+/** 秘密の値（GitHub のトークンなど）を、用途ごとの鍵で暗号化・復号する */
+export const sealSecret = (secret: string, purpose: string, plain: string) => encryptKey(secret, plain, purpose);
+export const openSecret = (secret: string, purpose: string, token: string) => decryptKey(secret, token, purpose);
 
 /* ---------- 共通の補助 ---------- */
 

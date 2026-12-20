@@ -76,6 +76,8 @@ export async function handleChat(req: Request, env: ChatEnv, sub: string): Promi
   const asked = typeof body.max_tokens === "number" ? body.max_tokens : MAX_OUTPUT_TOKENS;
   payload.max_tokens = Math.min(asked, MAX_OUTPUT_TOKENS);
   if (body.reasoning_format === "parsed") payload.reasoning_format = "parsed";
+  // 考える量（gpt-oss）。コード編集は、考える分が上限（max_tokens）を使わないように低くする
+  if (["low", "medium", "high"].includes(String(body.reasoning_effort))) payload.reasoning_effort = body.reasoning_effort;
 
   // 利用先：own は保存した自分のキー（制限なし）、server は運営のキー（1日の無料回数）
   let key = "";

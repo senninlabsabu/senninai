@@ -91,6 +91,10 @@ export type Handlers = {
   onNeedKey: () => void;
   replyTo: ReplyRef | null;
   onClearReply: () => void;
+  /** 変更案の操作（適用・破棄・zipで書き出し・プルリクエスト） */
+  onProposal: (msgId: number, action: "apply" | "discard" | "zip" | "pr") => void;
+  /** このチャットからプロジェクトを外す */
+  onDetachCode: () => void;
 };
 
 export type MenuTarget = { chat: Chat; anchor: Anchor; step: "root" | "move" };

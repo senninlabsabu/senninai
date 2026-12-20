@@ -6,6 +6,8 @@ import { PendingAtt } from "../types";
 import { Popover } from "./Popover";
 import { PreviewCtx } from "../context";
 import { flyGhost } from "../lib/ghost";
+import { GithubSheet } from "./GithubSheet";
+import { projectAtt, projectFromZip, saveProject } from "../lib/project";
 import {
   createContext,
   Fragment,
@@ -91,12 +93,14 @@ export function Composer({
   const [plusAnchor, setPlusAnchor] = useState<Anchor>({ x: 0, y: 0, above: true });
   const [modeOpen, setModeOpen] = useState(false);
   const [modeAnchor, setModeAnchor] = useState<Anchor>({ x: 0, y: 0, above: true });
+  const [ghOpen, setGhOpen] = useState(false);
   const glass = useContext(GlassCtx);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
   const modeRef = useRef<HTMLButtonElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const zipRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const audioRef = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
@@ -164,7 +168,24 @@ export function Composer({
     );
   };
 
-  const inputs = { photo: photoRef, file: fileRef, camera: cameraRef, audio: audioRef } as const;
+  const inputs = { photo: photoRef, file: fileRef, camera: cameraRef, audio: audioRef, zip: zipRef } as const;
+
+  /* zip を読み込み、プロジェクトとして端末に保存し、添付にする（中身はチャットに入れない） */
+  const pickZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    h.onNotice("zipを読み込んでいます…");
+    try {
+      const p = await projectFromZip(f, f.name.replace(/\.zip$/i, ""));
+      const saved = await saveProject(p);
+      seq.current += 1;
+      setAtts((xs) => [...xs, projectAtt(p, Date.now() + seq.current)]);
+      h.onNotice(saved ? `${p.name} を読み込みました` : "読み込みました（この端末に保存できないため、ページを閉じると消えます）");
+    } catch (err) {
+      h.onNotice(err instanceof Error ? err.message : "zipを読み込めませんでした");
+    }
+  };
 
   /* 音声ファイルを文字にして、入力欄の文末に入れる */
   const pickAudio = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -213,8 +234,8 @@ export function Composer({
                         <img src={a.url} alt={a.name} />
                       </button>
                     ) : (
-                      <span className="att-doc">
-                        <I.FileIcon size={18} />
+                      <span className="att-doc" title={a.text}>
+                        {a.kind === "project" ? <I.FolderIcon size={18} /> : <I.FileIcon size={18} />}
                         <small>{a.name}</small>
                       </span>
                     )}
@@ -309,6 +330,16 @@ export function Composer({
 
       <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={pickFiles} />
       <input ref={fileRef} type="file" multiple hidden onChange={pickFiles} />
+      <input ref={zipRef} type="file" accept=".zip,application/zip" hidden onChange={(e) => void pickZip(e)} />
+      <GithubSheet
+        open={ghOpen}
+        onClose={() => setGhOpen(false)}
+        onLoaded={(p) => {
+          seq.current += 1;
+          setAtts((xs) => [...xs, projectAtt(p, Date.now() + seq.current)]);
+          h.onNotice(`${p.repo ?? p.name} を読み込みました`);
+        }}
+      />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pickFiles} />
       <input ref={audioRef} type="file" accept="audio/*" hidden onChange={pickAudio} />
 
@@ -321,7 +352,8 @@ export function Composer({
             role="menuitem"
             onClick={() => {
               setPlusOpen(false);
-              inputs[pick].current?.click();
+              if (pick === "github") setGhOpen(true);
+              else inputs[pick].current?.click();
             }}
           >
             <span className={`pop-icon tone-${tone}`}>

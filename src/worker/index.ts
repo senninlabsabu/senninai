@@ -26,6 +26,7 @@ const CONFIG = {
 import { handleData, upsertUser, type DataEnv } from "./data";
 import { accountStatus, handleChat } from "./chat";
 import { handleTranscribe } from "./transcribe";
+import { handleGithub } from "./github";
 
 export interface Env extends DataEnv {
   /** wrangler secret put SENNIN_CLIENT_SECRET */
@@ -281,6 +282,14 @@ export default {
         const cur = await currentSession(env, req);
         if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);
         const res = await handleChat(req, env, cur.session.sub);
+        if (cur.setCookie) res.headers.append("Set-Cookie", cur.setCookie);
+        return res;
+      }
+      if (url.pathname.startsWith("/api/github/")) {
+        // GitHub 連携（トークンは暗号化して保存し、サーバーの中だけで使う）
+        const cur = await currentSession(env, req);
+        if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);
+        const res = await handleGithub(req, url, env, cur.session.sub);
         if (cur.setCookie) res.headers.append("Set-Cookie", cur.setCookie);
         return res;
       }

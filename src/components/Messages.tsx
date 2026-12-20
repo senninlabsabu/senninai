@@ -1,5 +1,6 @@
 import { GlassBtn } from "./GlassBtn";
 import { Formatted } from "./Formatted";
+import { ProposalCard } from "./ProposalCard";
 import { Handlers } from "../types";
 import { ORB_STATE } from "../constants";
 import { PreviewCtx } from "../context";
@@ -77,7 +78,7 @@ export function AttGrid({ atts }: { atts: Att[] }) {
           </button>
         ) : (
           <span key={a.id} className="att-file-pill" style={{ "--i": i } as CSSProperties}>
-            <I.FileIcon size={15} />
+            {a.kind === "project" ? <I.FolderIcon size={15} /> : <I.FileIcon size={15} />}
             <span>{a.name}</span>
           </span>
         ),
@@ -174,6 +175,8 @@ export function AssistantMessage({ m, h }: { m: Msg; h: Handlers }) {
         <Formatted text={m.text} />
         {m.streaming && <span className="caret" />}
       </div>
+
+      {done && m.proposal && <ProposalCard m={m} p={m.proposal} h={h} />}
 
       {done && (
         <div className="actions">

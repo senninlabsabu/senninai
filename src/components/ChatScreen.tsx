@@ -107,6 +107,15 @@ export function ChatScreen({
 
   return (
     <>
+      {chat.codeId && (
+        <div className="code-bar" role="status">
+          <I.FolderIcon size={15} />
+          <span>
+            プロジェクト：<b>{chat.codeName ?? "プロジェクト"}</b>
+          </span>
+          <button onClick={h.onDetachCode}>外す</button>
+        </div>
+      )}
       <div className="messages" ref={scrollRef}>
         {chat.messages.length === 0 && <Hero name={name} onPick={(s) => h.onSend(s)} />}
 

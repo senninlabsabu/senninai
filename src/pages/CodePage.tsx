@@ -1,93 +1,48 @@
+import { useState } from "react";
 import { GlassBtn } from "../components/GlassBtn";
-import { CODE_SYSTEM } from "../constants";
-import { CodeMsg } from "../types";
+import { GithubSheet } from "../components/GithubSheet";
 import { Formatted } from "../components/Formatted";
-import { Modal } from "../components/ui";
-import { PageShell } from "../components/ui";
-import {
-  createContext,
-  Fragment,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type MouseEvent as RMouseEvent,
-  type PointerEvent as RPointerEvent,
-  type ReactNode,
-  type TouchEvent,
-  type WheelEvent as RWheelEvent,
-} from "react";
-import { createPortal } from "react-dom";
-import { ThinkingOrb } from "thinking-orbs";
-import { BorderBeam } from "border-beam";
-import { VoiceBeam, useMicrophone } from "voice-glow";
-import { VoiceRing, useMicrophone as useRingMic } from "voice-ring";
+import { Modal, PageShell } from "../components/ui";
 import * as I from "../icons";
-import { Setup, Splash } from "../Setup";
-import { GLASS_CSS, GlassLayer } from "../components/liquid-glass/glass-layer";
-import { startVoice, transcribe } from "../lib/voice";
-import { applyEdits, buildContext, exportZip, loadZip, parseEdits, type Edit, type Files } from "../lib/codebase";
-import {
-  DEFAULT_SYSTEM,
-  MODES,
-  VISION_MODEL,
-  checkKey,
-  makeTitle,
-  routeOf,
-  type Route,
-  readAttachment,
-  streamChat,
-  toApiMessages,
-} from "../lib/api";
-import {
-  loadData,
-  loadSettings,
-  saveData,
-  saveSettings,
-  type Att,
-  type Automation,
-  type Chat,
-  type Data,
-  type LibraryItem,
-  type Msg,
-  type Plan,
-  type Project,
-  type ReplyRef,
-  type Settings,
-  type Usage,
-  thisMonth,
-} from "../lib/store";
+import { exportZip } from "../lib/codebase";
+import type { Route } from "../lib/api";
+import { applyOps, downloadBlob, filesOf, projectFromZip, runCodeTurn, saveProject, summaryOf, type StoredProject } from "../lib/project";
+import type { Change, ProposalOps } from "../lib/store";
+import type { CodeMsg } from "../types";
 
 /* ==========================================================
-   型・定数
+   コード編集：zip（または GitHub）のプロジェクトを開き、AI に直してもらう。
+   中身の扱いはチャットと同じ（lib/project.ts）。ここでは画面だけを持つ。
    ========================================================== */
 
+type Pending = { message: string; ops: ProposalOps; changes: Change[]; errors: string[] };
+
 export function CodePage({ route, model, flash }: { route: Route; model: string; flash: (t: string) => void }) {
-  const [name, setName] = useState("");
-  const [files, setFiles] = useState<Files | null>(null);
-  const [skipped, setSkipped] = useState(0);
+  const [proj, setProj] = useState<StoredProject | null>(null);
   const [loading, setLoading] = useState(false);
+  const [ghOpen, setGhOpen] = useState(false);
   const [msgs, setMsgs] = useState<CodeMsg[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ message: string; files: Edit[] } | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const [diffPath, setDiffPath] = useState<string | null>(null);
   const [viewPath, setViewPath] = useState<string | null>(null);
   const [q, setQ] = useState("");
 
+  const open = (p: StoredProject) => {
+    setProj(p);
+    setMsgs([]);
+    setPending(null);
+  };
+
   const openZip = async (f: File) => {
     setLoading(true);
     try {
-      const r = await loadZip(f);
-      setName(f.name.replace(/\.zip$/i, ""));
-      setFiles(r.files);
-      setSkipped(r.skipped);
-      setMsgs([]);
-      setPending(null);
-    } catch {
-      flash("zipを読み込めませんでした");
+      const p = await projectFromZip(f, f.name.replace(/\.zip$/i, ""));
+      await saveProject(p);
+      open(p);
+    } catch (e) {
+      flash(e instanceof Error ? e.message : "zipを読み込めませんでした");
     } finally {
       setLoading(false);
     }
@@ -95,7 +50,7 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
 
   const send = async () => {
     const text = draft.trim();
-    if (!files || !text || busy) return;
+    if (!proj || !text || busy) return;
     setDraft("");
     setBusy(true);
     setPending(null);
@@ -103,39 +58,26 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
     const aid = uid + 1;
     const history = msgs
       .slice(-6)
-      .map((m) => `${m.role === "user" ? "ユーザー" : "アシスタント"}: ${m.text.slice(0, 600)}`)
+      .map((m) => `${m.role === "user" ? "ユーザー" : "アシスタント"}: ${m.text.slice(0, 400)}`)
       .join("\n");
-    setMsgs((m) => [...m, { id: uid, role: "user", text }, { id: aid, role: "assistant", text: "" }]);
+    setMsgs((m) => [...m, { id: uid, role: "user", text }, { id: aid, role: "assistant", text: "考えています…" }]);
     try {
-      let out = "";
-      await streamChat({
+      const r = await runCodeTurn({
         route,
         model,
-        messages: [
-          { role: "system", content: CODE_SYSTEM },
-          {
-            role: "user",
-            content: `# プロジェクト: ${name}\n${buildContext(files, text)}\n\n# これまでの会話\n${history || "（なし）"}\n\n# 依頼\n${text}`,
-          },
-        ],
-        onText: (t) => {
-          out += t;
-        },
-        onReasoning: () => {},
+        name: proj.name,
+        files: filesOf(proj),
+        request: text,
+        history,
+        onStatus: (t) => setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: t } : x))),
       });
-      const parsed = parseEdits(out);
-      if (!parsed) {
-        setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: "⚠ 変更案を読み取れませんでした。依頼の書き方を変えて、もう一度お試しください", error: true } : x)));
-      } else {
-        const edits: Edit[] = parsed.files.map((f) => ({
-          path: f.path,
-          content: f.content,
-          isNew: !files.has(f.path),
-          before: files.get(f.path) ?? "",
-        }));
-        setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: parsed.message || "変更案を作成しました" } : x)));
-        if (edits.length) setPending({ message: parsed.message, files: edits });
-      }
+      const hasOps = r.ops.edits.length + r.ops.creates.length > 0;
+      setMsgs((m) =>
+        m.map((x) =>
+          x.id === aid ? { ...x, text: r.message || (hasOps ? "変更案を作りました" : "（返答がありませんでした）"), error: r.truncated } : x,
+        ),
+      );
+      if (hasOps) setPending({ message: r.message, ops: r.ops, changes: r.changes, errors: r.errors });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "変更案を作れませんでした";
       setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: `⚠ ${msg}`, error: true } : x)));
@@ -144,61 +86,63 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
     }
   };
 
-  const apply = () => {
-    if (!files || !pending) return;
-    setFiles(applyEdits(files, pending.files));
-    flash(`${pending.files.length}件のファイルに適用しました`);
+  const apply = async () => {
+    if (!proj || !pending) return;
+    const r = applyOps(filesOf(proj), pending.ops);
+    if (r.changes.length === 0) {
+      setPending({ ...pending, errors: r.errors });
+      flash("反映できる変更がありませんでした");
+      return;
+    }
+    const next: StoredProject = { ...proj, files: [...r.files], updated: Date.now() };
+    setProj(next);
+    await saveProject(next);
     setPending(null);
+    flash(`${r.changes.length}件のファイルに適用しました`);
   };
 
   const download = async () => {
-    if (!files) return;
-    const blob = await exportZip(files);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${name || "project"}-edited.zip`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (!proj) return;
+    const blob = await exportZip(filesOf(proj));
+    downloadBlob(blob, `${proj.name}-edited.zip`);
   };
 
-  const diff = pending?.files.find((f) => f.path === diffPath) ?? null;
-  const viewing = files && viewPath ? files.get(viewPath) ?? "" : "";
+  const diff = pending?.changes.find((c) => c.path === diffPath) ?? null;
+  const viewing = proj && viewPath ? (proj.files.find(([p]) => p === viewPath)?.[1] ?? "") : "";
 
   return (
-    <PageShell title="コード編集" desc="zipを読み込み、AIに依頼して修正し、修正したzipを書き出せます（依頼には、AIの利用回数を使います）">
-      {!files ? (
-        <label className="zip-drop">
-          <input
-            type="file"
-            accept=".zip,application/zip"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void openZip(f);
-            }}
-          />
-          <I.FolderIcon size={28} />
-          <b>zipを選ぶ</b>
-          <small>{loading ? "読み込んでいます…" : "ソースコードのzipを選んでください（30MBまで・テキストのファイルだけを対象にします）"}</small>
-        </label>
+    <PageShell title="コード編集" desc="zipまたはGitHubのリポジトリを読み込み、AIに依頼して修正します。変更は適用してから反映されます（依頼には、AIの利用回数を使います）">
+      {!proj ? (
+        <div className="code-start">
+          <label className="zip-drop">
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void openZip(f);
+              }}
+            />
+            <I.FolderIcon size={28} />
+            <b>zipを選ぶ</b>
+            <small>{loading ? "読み込んでいます…" : "ソースコードのzipを選んでください（60MBまで・テキストのファイルだけを対象にします）"}</small>
+          </label>
+          <GlassBtn className="ghost-pill sm" onClick={() => setGhOpen(true)}>
+            GitHubのリポジトリを読み込む
+          </GlassBtn>
+        </div>
       ) : (
         <>
           <div className="code-head2">
             <div className="code-name">
-              <b>{name}</b>
-              <small>
-                {files.size}ファイル{skipped ? `・${skipped}件は対象外` : ""}
-              </small>
+              <b>{proj.name}</b>
+              <small>{summaryOf(proj)}</small>
             </div>
             <div className="row-btns">
-              <GlassBtn className="ghost-pill sm" onClick={() => {
-                setFiles(null);
-                setMsgs([]);
-                setPending(null);
-              }}>
-                別のzip
+              <GlassBtn className="ghost-pill sm" onClick={() => setProj(null)}>
+                別のプロジェクト
               </GlassBtn>
               <GlassBtn className="pill-btn sm" onClick={() => void download()}>
                 zipを書き出す
@@ -209,24 +153,31 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
           {pending && (
             <div className="meter-card">
               <div className="meter-top">
-                <b>変更案 {pending.files.length}件</b>
+                <b>変更案 {pending.changes.length}件</b>
                 <span>適用するまで、プロジェクトは変わりません</span>
               </div>
               <ul className="proj-chats">
-                {pending.files.map((f) => (
-                  <li key={f.path}>
-                    <button onClick={() => setDiffPath(f.path)}>
-                      {f.isNew ? "＋ 新規 " : "✎ 変更 "}
-                      {f.path}
+                {pending.changes.map((c) => (
+                  <li key={c.path}>
+                    <button onClick={() => setDiffPath(c.path)}>
+                      {c.isNew ? "＋ 新規 " : "✎ 変更 "}
+                      {c.path}
                     </button>
                   </li>
                 ))}
               </ul>
+              {pending.errors.length > 0 && (
+                <ul className="proposal-errors">
+                  {pending.errors.map((e, i) => (
+                    <li key={`${i}-${e}`}>⚠ {e}</li>
+                  ))}
+                </ul>
+              )}
               <div className="modal-actions">
                 <GlassBtn className="ghost-pill sm" onClick={() => setPending(null)}>
                   破棄
                 </GlassBtn>
-                <GlassBtn className="pill-btn sm" onClick={apply}>
+                <GlassBtn className="pill-btn sm" disabled={pending.changes.length === 0} onClick={() => void apply()}>
                   適用する
                 </GlassBtn>
               </div>
@@ -237,19 +188,7 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
             {msgs.length === 0 && <p className="page-empty">どこをどう直したいか、日本語で書いてください</p>}
             {msgs.map((m) => (
               <div key={m.id} className={`msg ${m.role} ${m.error ? "error" : ""}`}>
-                {m.role === "assistant" ? (
-                  m.text ? (
-                    <Formatted text={m.text} />
-                  ) : (
-                    <span className="dots" aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  )
-                ) : (
-                  m.text
-                )}
+                {m.role === "assistant" ? <Formatted text={m.text} /> : m.text}
               </div>
             ))}
           </div>
@@ -270,10 +209,11 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
           </div>
 
           <details className="file-tree">
-            <summary>ファイル一覧（{files.size}）</summary>
+            <summary>ファイル一覧（{proj.files.length}）</summary>
             <input className="tree-q" value={q} placeholder="絞り込み" onChange={(e) => setQ(e.target.value)} />
             <ul>
-              {[...files.keys()]
+              {proj.files
+                .map(([p]) => p)
                 .filter((p) => p.includes(q))
                 .slice(0, 300)
                 .map((p) => (
@@ -286,6 +226,8 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
         </>
       )}
 
+      <GithubSheet open={ghOpen} onClose={() => setGhOpen(false)} onLoaded={(p) => open(p)} />
+
       <Modal open={!!diff} title={diff?.path ?? ""} onClose={() => setDiffPath(null)}>
         {diff && (
           <>
@@ -297,7 +239,7 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
               </>
             )}
             <small className="diff-label">{diff.isNew ? "内容" : "変更後"}</small>
-            <pre className="lib-body diff-pre">{diff.content}</pre>
+            <pre className="lib-body diff-pre">{diff.after}</pre>
           </>
         )}
       </Modal>
@@ -308,5 +250,3 @@ export function CodePage({ route, model, flash }: { route: Route; model: string;
     </PageShell>
   );
 }
-
-/* ---------- 自動化 ---------- */

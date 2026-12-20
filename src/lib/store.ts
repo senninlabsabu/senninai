@@ -8,20 +8,53 @@ export type Plan = "free" | "plus" | "pro";
 export type Att = {
   id: number;
   name: string;
-  kind: "image" | "file";
+  kind: "image" | "file" | "project";
   /** 画像のときは data URL（縮小済み） */
   url?: string;
   /** テキストファイルの中身（先頭の一部） */
   text?: string;
+  /** プロジェクト（zip・GitHub）のとき、端末に保存した中身のID（中身そのものはチャットに入れない） */
+  projectId?: string;
 };
 
 export type ReplyRef = { id: number; role: Role; text: string };
+
+/* ---------- コードの変更案（プロジェクトへの変更） ---------- */
+
+/** 置き換えの指示。ファイル全文ではなく、変える部分だけを持つ（返答を短く保つため） */
+export type ProposalOps = {
+  edits: { path: string; search: string; replace: string }[];
+  creates: { path: string; content: string }[];
+};
+
+/** 変更の前後（確認画面で使う）。適用したら消す */
+export type Change = { path: string; isNew: boolean; before: string; after: string };
+
+export type Proposal = {
+  status: "pending" | "applied" | "discarded";
+  codeId: string;
+  projectName: string;
+  /** GitHub のプロジェクトなら owner/repo（プルリクエストを作るときに使う） */
+  repo?: string;
+  /** AI の説明 */
+  message: string;
+  ops: ProposalOps;
+  /** 確認中の変更内容（適用・破棄の後は消す） */
+  changes?: Change[];
+  /** 当てはまらなかった変更の理由 */
+  errors: string[];
+  /** 適用したファイル */
+  appliedPaths?: string[];
+  /** 作成したプルリクエスト */
+  prUrl?: string;
+};
 
 export type Msg = {
   id: number;
   role: Role;
   text: string;
   atts?: Att[];
+  proposal?: Proposal;
   reply?: ReplyRef;
   /** 考えた時間（秒） */
   seconds?: number;
@@ -37,6 +70,10 @@ export type Chat = {
   messages: Msg[];
   projectId?: number | null;
   botId?: number | null;
+  /** このチャットで扱うプロジェクト（zip・GitHub）のID。ある間は、返答をプロジェクトに対して作る */
+  codeId?: string | null;
+  /** 表示用のプロジェクト名 */
+  codeName?: string;
   /** タイトルを AI に付けてもらったか */
   titled?: boolean;
   updated: number;
@@ -176,6 +213,8 @@ export function saveData(d: Data, withChats: boolean) {
         messages: c.messages.map((m) => ({
           ...m,
           atts: m.atts?.map((a) => ({ ...a, url: undefined, text: undefined })),
+          // 変更案の前後の中身は、容量を食うので外す（適用は変更の指示から作り直せる）
+          proposal: m.proposal ? { ...m.proposal, changes: undefined } : undefined,
         })),
       })),
     };

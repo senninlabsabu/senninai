@@ -73,6 +73,8 @@ export async function streamChat(opts: {
   model: string;
   messages: ApiMsg[];
   reasoning?: boolean;
+  /** 考える量（gpt-oss のみ）。省略時は既定 */
+  reasoningEffort?: "low" | "medium" | "high";
   signal?: AbortSignal;
   onText: (t: string) => void;
   onReasoning: (t: string) => void;
@@ -85,6 +87,7 @@ export async function streamChat(opts: {
     max_tokens: MAX_OUTPUT_TOKENS,
   };
   if (opts.reasoning) body.reasoning_format = "parsed";
+  if (opts.reasoningEffort) body.reasoning_effort = opts.reasoningEffort;
   if (!opts.route.apiKey) body.source = opts.route.source;
 
   const res = await fetch(endpoint(opts.route), {

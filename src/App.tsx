@@ -23,6 +23,8 @@ import { VIEW_TITLE } from "./constants";
 import { View } from "./types";
 import { VoiceSheet } from "./components/VoiceSheet";
 import { autoTitle } from "./lib/titles";
+import { applyOps, downloadBlob, filesOf, loadProject, runCodeTurn, saveProject } from "./lib/project";
+import { openPullRequest } from "./lib/github";
 import { bump } from "./lib/ui-utils";
 import { copyText } from "./lib/ui-utils";
 import { isDesktop } from "./lib/ui-utils";
@@ -82,6 +84,7 @@ import {
   type LibraryItem,
   type Msg,
   type Plan,
+  type Proposal,
   type Project,
   type ReplyRef,
   type Settings,
@@ -338,14 +341,161 @@ export default function App() {
 
   const systemFor = (botId?: number | null) => BOTS.find((b) => b.id === botId)?.prompt ?? DEFAULT_SYSTEM;
 
+  /* プロジェクト（zip・GitHub）を読んで、変更案を作る。返答は通常の返答と同じ場所に出す */
+  const runCodeReply = async (
+    chatId: number,
+    history: Msg[],
+    assistantId: number,
+    codeId: string,
+    opts: { retitle?: boolean; notice?: "reply" | "auto" },
+  ) => {
+    const s = settingsRef.current;
+    const mode = MODES[s.mode] ?? MODES[0];
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    runningRef.current = chatId;
+    setRunningId(chatId);
+    const started = Date.now();
+    const lastUser = [...history].reverse().find((m) => m.role === "user");
+    const prior = history
+      .filter((m) => m.id !== lastUser?.id && !m.error && m.text)
+      .slice(-6)
+      .map((m) => `${m.role === "user" ? "ユーザー" : "アシスタント"}: ${m.text.slice(0, 400)}`)
+      .join("\n");
+
+    let text = "";
+    let failed = false;
+    let proposal: Proposal | undefined;
+    patchMsg(chatId, assistantId, { text: "プロジェクトを読んでいます…" });
+    try {
+      const p = await loadProject(codeId);
+      if (!p) throw new Error("プロジェクトが見つかりません。zip か GitHub から、もう一度読み込んでください");
+      const r = await runCodeTurn({
+        route: routeOf(s),
+        model: mode.model,
+        name: p.name,
+        files: filesOf(p),
+        request: lastUser?.text || "このプロジェクトの内容を教えてください",
+        history: prior,
+        signal: ctrl.signal,
+        onStatus: (t) => patchMsg(chatId, assistantId, { text: t }),
+      });
+      const hasOps = r.ops.edits.length + r.ops.creates.length > 0;
+      text = r.message || (hasOps ? "変更案を作りました。内容を確かめて「適用する」を押してください" : "（返答がありませんでした）");
+      if (hasOps) {
+        proposal = {
+          status: "pending",
+          codeId,
+          projectName: p.name,
+          repo: p.repo,
+          message: r.message,
+          ops: r.ops,
+          changes: r.changes,
+          errors: r.errors,
+        };
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        failed = true;
+        text = `⚠ ${e instanceof Error ? e.message : "返答を作れませんでした"}`;
+      }
+    }
+
+    abortRef.current = null;
+    runningRef.current = null;
+    setRunningId(null);
+
+    const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+    const finalText = text || (ctrl.signal.aborted ? "（停止しました）" : "（返答がありませんでした）");
+    patchMsg(chatId, assistantId, { text: finalText, streaming: false, seconds, error: failed, proposal });
+
+    if (!failed && opts.retitle) {
+      const chat = dataRef.current.chats.find((c) => c.id === chatId);
+      const userText = lastUser?.text ?? "";
+      if (chat && !chat.titled && userText) {
+        setTitle(chatId, userText.slice(0, 16), false);
+        await autoTitle(routeOf(s), chatId, userText, finalText, setTitle);
+      }
+    }
+    void refreshQuota();
+    if (!failed && opts.notice === "reply" && s.notifyReply && document.hidden) {
+      notify("返信が届きました", finalText.slice(0, 60));
+    }
+  };
+
+  /* 変更案の操作：適用・破棄・zipで書き出し・GitHub のプルリクエスト */
+  const proposalAction = async (msgId: number, action: "apply" | "discard" | "zip" | "pr") => {
+    const chatId = active.id;
+    const msg = active.messages.find((m) => m.id === msgId);
+    const pr = msg?.proposal;
+    if (!msg || !pr) return;
+    const update = (f: Partial<Proposal>) => patchMsg(chatId, msgId, { proposal: { ...pr, ...f } });
+
+    if (action === "discard") {
+      update({ status: "discarded", changes: undefined });
+      return;
+    }
+    const p = await loadProject(pr.codeId);
+    if (!p) {
+      flash("プロジェクトが見つかりません");
+      return;
+    }
+    if (action === "zip") {
+      downloadBlob(await exportZip(filesOf(p)), `${p.name}-edited.zip`);
+      return;
+    }
+    if (action === "apply") {
+      const r = applyOps(filesOf(p), pr.ops);
+      if (r.changes.length === 0) {
+        update({ errors: r.errors });
+        flash("反映できる変更がありませんでした");
+        return;
+      }
+      const saved = await saveProject({ ...p, files: [...r.files], updated: Date.now() });
+      update({ status: "applied", changes: undefined, errors: r.errors, appliedPaths: r.changes.map((c) => c.path) });
+      flash(saved ? `${r.changes.length}件のファイルに適用しました` : "適用しました（この端末に保存できないため、ページを閉じると消えます）");
+      return;
+    }
+    if (action === "pr") {
+      if (!p.repo) return;
+      const f = filesOf(p);
+      const files = (pr.appliedPaths ?? []).filter((x) => f.has(x)).map((path) => ({ path, content: f.get(path) ?? "" }));
+      if (files.length === 0) {
+        flash("プルリクエストにする変更がありません");
+        return;
+      }
+      flash("プルリクエストを作っています…");
+      try {
+        const message = pr.message || "AIによる変更";
+        const res = await openPullRequest({
+          repo: p.repo,
+          base: p.ref || undefined,
+          branch: `ai-edit-${Date.now().toString(36)}`,
+          title: message.split("\n")[0].slice(0, 80),
+          body: `${message}\n\nチャットから作成しました。`,
+          message,
+          files,
+        });
+        update({ prUrl: res.url });
+        flash("プルリクエストを作りました");
+      } catch (e) {
+        flash(e instanceof Error ? e.message : "プルリクエストを作れませんでした");
+      }
+    }
+  };
+
+  const detachCode = () => patchChat(active.id, (c) => ({ ...c, codeId: null, codeName: undefined }));
+
   /* 返答を作って、メッセージへ少しずつ流し込む */
   const runReply = async (
     chatId: number,
     history: Msg[],
     assistantId: number,
     system: string,
-    opts: { retitle?: boolean; notice?: "reply" | "auto" } = {},
+    opts: { retitle?: boolean; notice?: "reply" | "auto"; codeId?: string | null } = {},
   ) => {
+    // プロジェクトがあるチャットは、プロジェクトに対して答える（大きなプロジェクトでも送る量を抑える）
+    if (opts.codeId) return runCodeReply(chatId, history, assistantId, opts.codeId, opts);
     const s = settingsRef.current;
     const mode = MODES[s.mode] ?? MODES[0];
     const { messages, hasImage } = toApiMessages(system, history);
@@ -440,6 +590,10 @@ export default function App() {
     const imgs = (atts ?? []).filter((a) => a.kind === "image").length;
     const isNew = active.id === 0 || !data.chats.some((c) => c.id === active.id);
     const chatId = isNew ? now : active.id;
+    // 添付にプロジェクトがあれば、そのチャットはプロジェクトを扱う。なければ、今までのプロジェクトを引き継ぐ
+    const proj = atts?.find((a) => a.kind === "project");
+    const codeId = proj?.projectId ?? (isNew ? null : (active.codeId ?? null));
+    const codeName = proj ? proj.name : isNew ? undefined : active.codeName;
 
     if (isNew) {
       const chat: Chat = {
@@ -450,6 +604,8 @@ export default function App() {
         botId: pendingBot,
         titled: false,
         updated: now,
+        codeId,
+        codeName,
       };
       setData((d) => ({ ...d, chats: [chat, ...d.chats], usage: bump(d.usage, 1, imgs) }));
       setActiveId(now);
@@ -458,13 +614,15 @@ export default function App() {
     } else {
       setData((d) => ({
         ...d,
-        chats: d.chats.map((c) => (c.id === chatId ? { ...c, messages: [...c.messages, userMsg, asst], updated: now } : c)),
+        chats: d.chats.map((c) =>
+          c.id === chatId ? { ...c, messages: [...c.messages, userMsg, asst], updated: now, codeId, codeName } : c,
+        ),
         usage: bump(d.usage, 1, imgs),
       }));
     }
     setFocusId(null);
     const prev = isNew ? [] : active.messages;
-    void runReply(chatId, [...prev, userMsg], asstId, systemFor(active.botId), { retitle: !active.titled, notice: "reply" });
+    void runReply(chatId, [...prev, userMsg], asstId, systemFor(active.botId), { retitle: !active.titled, notice: "reply", codeId });
   };
 
   const saveEdit = (msgId: number, text: string) => {
@@ -479,7 +637,7 @@ export default function App() {
       chats: d.chats.map((c) => (c.id === active.id ? { ...c, messages: [...kept, { id: asstId, role: "assistant", text: "", streaming: true }] } : c)),
       usage: bump(d.usage, 1, 0),
     }));
-    void runReply(active.id, kept, asstId, systemFor(active.botId), { notice: "reply" });
+    void runReply(active.id, kept, asstId, systemFor(active.botId), { notice: "reply", codeId: active.codeId ?? null });
   };
 
   const regen = (assistantId: number) => {
@@ -494,14 +652,16 @@ export default function App() {
           ? {
               ...c,
               messages: c.messages.map((m) =>
-                m.id === assistantId ? { ...m, text: "", streaming: true, error: false, seconds: undefined, reasoning: undefined } : m,
+                m.id === assistantId
+                  ? { ...m, text: "", streaming: true, error: false, seconds: undefined, reasoning: undefined, proposal: undefined }
+                  : m,
               ),
             }
           : c,
       ),
     }));
     flash("再生成しています");
-    void runReply(active.id, history, assistantId, systemFor(active.botId), { notice: "reply" });
+    void runReply(active.id, history, assistantId, systemFor(active.botId), { notice: "reply", codeId: active.codeId ?? null });
   };
 
   const stop = () => abortRef.current?.abort();
@@ -670,6 +830,8 @@ export default function App() {
     onNeedKey: openSetup,
     replyTo,
     onClearReply: () => setReplyTo(null),
+    onProposal: (msgId, action) => void proposalAction(msgId, action),
+    onDetachCode: detachCode,
   };
 
   const menuItems: MenuItem[] = menu
