@@ -79,3 +79,4 @@ npm run typecheck  # 型チェック
 - `src/components/liquid-glass/` は WebGL2 を使います。WebGL2 が使えない環境では、通常の CSS の見た目に切り替わります。
 - デモの文言、データ、リンクは例です。自分のアプリでは書き換えてください。
 - ライセンスは MIT です（`LICENSE`）。
+by sennin
