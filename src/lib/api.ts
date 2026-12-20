@@ -1,30 +1,33 @@
 /* ==========================================================
-   Groq API との通信・添付ファイルの読み込み
+   AI との通信・添付ファイルの読み込み
+   - 自分の Groq APIキーがあれば、Groq へ直接送る
+   - APIキーが空なら、仙人アカウント経由の /api/chat（運営のキー・1日の無料回数）を使う
    ========================================================== */
 import type { Att, Msg } from "./store";
 
-const BASE = "https://api.groq.com/openai/v1";
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+const PROXY = "/api/chat";
 
 /*
- * 使うモデル。Groq のモデル一覧は変わることがあるので、
- * 2026年8月16日に llama-3.1-8b-instant / llama-3.3-70b-versatile は廃止された。
- * 「モデルが見つからない」と出たら https://console.groq.com/docs/models で
+ * 使うモデル。Groq のモデルは廃止されることがあるので、
+ * 「モデルが見つからない（404）」と出たら https://console.groq.com/docs/models で
  * 現在使えるモデル名に書き換えてください。
+ * 2026年7月：llama-3.x / qwen3 / llama-4 は廃止済み。
  */
 export const MODES = [
   { label: "ファスト", desc: "すばやく答えます", model: "openai/gpt-oss-20b", reasoning: false },
-  { label: "思考", desc: "じっくり考えて答えます", model: "qwen/qwen3.6-27b", reasoning: true },
+  { label: "思考", desc: "じっくり考えて答えます", model: "openai/gpt-oss-120b", reasoning: true },
   { label: "Pro", desc: "高度な推論を行います", model: "openai/gpt-oss-120b", reasoning: false },
 ] as const;
-
-/** 画像を含むときに使うモデル（画像を読めるモデル） */
-export const VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
 
 export const DEFAULT_SYSTEM =
   "あなたは親切なアシスタントです。日本語で、分かりやすく簡潔に答えてください。コードは Markdown のコードブロックで書いてください。";
 
-export type ApiPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-export type ApiMsg = { role: "system" | "user" | "assistant"; content: string | ApiPart[] };
+export type ApiMsg = { role: "system" | "user" | "assistant"; content: string };
+
+const endpoint = (apiKey: string) => (apiKey ? `${GROQ_BASE}/chat/completions` : PROXY);
+const headers = (apiKey: string): Record<string, string> =>
+  apiKey ? { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" };
 
 async function errorOf(res: Response): Promise<string> {
   let msg = "";
@@ -35,13 +38,14 @@ async function errorOf(res: Response): Promise<string> {
     /* 本文が読めないときは下で対応する */
   }
   if (res.status === 401) return "APIキーが正しくありません。設定から確認してください";
-  if (res.status === 429) return "利用の上限に達しました。少し待ってから、もう一度お試しください";
+  if (res.status === 429) return msg || "利用の上限に達しました。少し待ってから、もう一度お試しください";
+  if (res.status === 404 && /model/i.test(msg)) return `モデルが見つかりません（${msg}）。モデル名を確認してください`;
   return `エラー（${res.status}）${msg ? `: ${msg}` : ""}`;
 }
 
 /** APIキーが使えるかを確かめる */
 export async function checkKey(apiKey: string): Promise<true> {
-  const res = await fetch(`${BASE}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+  const res = await fetch(`${GROQ_BASE}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
   if (!res.ok) throw new Error(await errorOf(res));
   return true;
 }
@@ -59,11 +63,12 @@ export async function streamChat(opts: {
   const body: Record<string, unknown> = { model: opts.model, messages: opts.messages, stream: true, temperature: 0.7 };
   if (opts.reasoning) body.reasoning_format = "parsed";
 
-  const res = await fetch(`${BASE}/chat/completions`, {
+  const res = await fetch(endpoint(opts.apiKey), {
     method: "POST",
-    headers: { Authorization: `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
+    headers: headers(opts.apiKey),
     body: JSON.stringify(body),
     signal: opts.signal,
+    credentials: "same-origin",
   });
   if (!res.ok) throw new Error(await errorOf(res));
   if (!res.body) throw new Error("返答を受け取れませんでした");
@@ -94,12 +99,13 @@ export async function streamChat(opts: {
   }
 }
 
-/** 一度だけ、まとめて答えをもらう（タイトル作成など） */
+/** 一度だけ、まとめて答えをもらう（タイトル作成など。回数には数えない） */
 export async function completeOnce(apiKey: string, model: string, messages: ApiMsg[], maxTokens = 60): Promise<string> {
-  const res = await fetch(`${BASE}/chat/completions`, {
+  const res = await fetch(endpoint(apiKey), {
     method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.3 }),
+    headers: headers(apiKey),
+    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.3, stream: false }),
+    credentials: "same-origin",
   });
   if (!res.ok) throw new Error(await errorOf(res));
   const j = await res.json();
@@ -120,13 +126,12 @@ export async function makeTitle(apiKey: string, model: string, userText: string,
     },
   ];
   const raw = await completeOnce(apiKey, model, prompt, 40);
-  const clean = raw
+  return raw
     .split("\n")[0]
     .replace(/^["'「『【]+|["'」』】]+$/g, "")
     .replace(/[。．.!！?？]+$/g, "")
     .trim()
     .slice(0, 20);
-  return clean;
 }
 
 /* ---------- 添付ファイル ---------- */
@@ -139,7 +144,7 @@ function readImage(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
-      // 送信・保存を軽くするため、長い辺を1280pxまでに縮める
+      // 保存を軽くするため、長い辺を1280pxまでに縮める
       const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * scale);
@@ -184,28 +189,20 @@ function textOf(m: Msg): string {
 
 /**
  * 会話履歴を API 用に変換する。
- * 画像は「最後のユーザー発言」だけ送る（古い画像を毎回送ると重くなるため）。
+ * 画像は、現在この版では読み取れる画像モデルがないため、ファイル名だけ伝える。
  */
-export function toApiMessages(system: string, history: Msg[]): { messages: ApiMsg[]; hasImage: boolean } {
+export function toApiMessages(system: string, history: Msg[]): { messages: ApiMsg[] } {
   const recent = history.filter((m) => !m.error && (m.text || (m.atts && m.atts.length)));
-  let hasImage = false;
   const messages: ApiMsg[] = [{ role: "system", content: system }];
-  recent.slice(-30).forEach((m, i, arr) => {
-    const isLast = i === arr.length - 1;
-    const images = m.role === "user" && isLast ? (m.atts ?? []).filter((a) => a.kind === "image" && a.url) : [];
-    if (images.length > 0) {
-      hasImage = true;
-      messages.push({
-        role: "user",
-        content: [
-          { type: "text", text: textOf(m) || "この画像について教えてください" },
-          ...images.map((a) => ({ type: "image_url" as const, image_url: { url: a.url! } })),
-        ],
-      });
-    } else {
-      const extra = m.role === "user" ? (m.atts ?? []).filter((a) => a.kind === "image").map((a) => `[画像: ${a.name}]`).join("\n") : "";
-      messages.push({ role: m.role, content: [textOf(m), extra].filter(Boolean).join("\n") });
-    }
+  recent.slice(-30).forEach((m) => {
+    const notes =
+      m.role === "user"
+        ? (m.atts ?? [])
+            .filter((a) => a.kind === "image")
+            .map((a) => `[画像: ${a.name}]（この版では画像の中身は読み取れません）`)
+            .join("\n")
+        : "";
+    messages.push({ role: m.role, content: [textOf(m), notes].filter(Boolean).join("\n") });
   });
-  return { messages, hasImage };
+  return { messages };
 }

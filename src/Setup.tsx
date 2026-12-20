@@ -65,6 +65,7 @@ export function Setup({
   const [keyOk, setKeyOk] = useState(!!initial.apiKey);
   const [keyErr, setKeyErr] = useState("");
   const [mode, setMode] = useState(initial.mode);
+  const [skipKey, setSkipKey] = useState(false);
 
   // アカウントの確認が遅れて届いたときは、名前の空欄に反映する
   useEffect(() => {
@@ -94,7 +95,7 @@ export function Setup({
   };
 
   const finish = () => {
-    onFinish({ ...initial, name: name.trim(), apiKey: key.trim(), mode, onboarded: true });
+    onFinish({ ...initial, name: name.trim(), apiKey: skipKey ? "" : key.trim(), mode, onboarded: true });
   };
 
   return (
@@ -118,7 +119,8 @@ export function Setup({
                   <p className="setup-sub">
                     アカウントをお持ちの方はログイン、お持ちでない方は新規登録してください。登録したアカウントで、チャットの履歴を端末をまたいで使えます。
                   </p>
-                  <a className="pill-btn" href="/auth/login">
+                  <a className="link-cta" href="/auth/login">
+                    <I.UserIcon size={16} />
                     仙人アカウントで続ける
                   </a>
                 </>
@@ -191,6 +193,14 @@ export function Setup({
                 </p>
               )}
               {keyErr && <p className="setup-err">{keyErr}</p>}
+              {!keyOk && !skipKey && (
+                <button className="ghost-pill sm skip-key" onClick={() => setSkipKey(true)}>
+                  今は入力せず、無料枠（1日5回）で始める
+                </button>
+              )}
+              {skipKey && (
+                <p className="setup-sub">無料枠（1日5回）で始めます。あとから設定でキーを入れられます。</p>
+              )}
             </>
           )}
 
@@ -224,7 +234,7 @@ export function Setup({
           {step < STEPS.length - 1 ? (
             <button
               className="pill-btn sm"
-              disabled={(step === 0 && !loggedIn) || (step === 2 && !keyOk)}
+              disabled={(step === 0 && !loggedIn) || (step === 2 && !keyOk && !skipKey)}
               onClick={() => go(step + 1)}
             >
               次へ

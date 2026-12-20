@@ -14,7 +14,7 @@ const CONFIG = {
   /* トークン交換・ユーザー情報の API（sennin-account-api） */
   accountApi: "https://sennin-account-api.xianrendesu.workers.dev",
   /* 仙人アカウントの開発者設定で発行された client_id（sa_ で始まる） */
-  clientId: "sa_r5YtSD7tMxpxMnGBB37P7g",
+  clientId: "REPLACE_WITH_CLIENT_ID",
   /* 要求するスコープ（アプリに許可されているものだけ） */
   scope: "profile email points:read",
   /** 認可の途中経過を入れる Cookie の有効秒数 */
@@ -24,6 +24,7 @@ const CONFIG = {
 } as const;
 
 import { handleData, upsertUser, type DataEnv } from "./data";
+import { accountStatus, handleChat } from "./chat";
 
 export interface Env extends DataEnv {
   /** wrangler secret put SENNIN_CLIENT_SECRET */
@@ -32,6 +33,8 @@ export interface Env extends DataEnv {
   SESSION_SECRET: string;
   /** wrangler secret put TURSO_AUTH_TOKEN */
   TURSO_AUTH_TOKEN: string;
+  /** wrangler secret put GROQ_API_KEY（運営のキー・ログイン中の無料枠に使う） */
+  GROQ_API_KEY?: string;
 }
 
 type Session = {
@@ -241,7 +244,8 @@ async function me(env: Env, req: Request): Promise<Response> {
   if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);
   const info = await fetchUserinfo(cur.session.access);
   const headers: Record<string, string> = cur.setCookie ? { "Set-Cookie": cur.setCookie } : {};
-  return json({ ok: true, user: info }, 200, headers);
+  const quota = await accountStatus(env, cur.session.sub);
+  return json({ ok: true, user: info, quota }, 200, headers);
 }
 
 /** POST /auth/logout：トークンを失効させ、Cookie を消す */
@@ -265,6 +269,13 @@ export default {
       if (req.method === "GET" && url.pathname === "/auth/callback") return await callback(env, req, url);
       if (req.method === "POST" && url.pathname === "/auth/logout") return await logout(env, req);
       if (req.method === "GET" && url.pathname === "/api/me") return await me(env, req);
+      if (req.method === "POST" && url.pathname === "/api/chat") {
+        const cur = await currentSession(env, req);
+        if (!cur) return json({ ok: false, error: "not_logged_in" }, 401);
+        const res = await handleChat(req, env, cur.session.sub);
+        if (cur.setCookie) res.headers.append("Set-Cookie", cur.setCookie);
+        return res;
+      }
       if (url.pathname.startsWith("/api/")) {
         // そのほかの /api/* はデータ操作。ログイン中のユーザーの分だけを扱う
         const cur = await currentSession(env, req);

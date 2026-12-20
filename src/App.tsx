@@ -23,7 +23,6 @@ import { Setup, Splash } from "./Setup";
 import {
   DEFAULT_SYSTEM,
   MODES,
-  VISION_MODEL,
   checkKey,
   makeTitle,
   readAttachment,
@@ -410,6 +409,7 @@ function AccountPop({
   anchor,
   onClose,
   onView,
+  onOpenAccount,
   account,
   onLogout,
 }: {
@@ -417,6 +417,7 @@ function AccountPop({
   anchor: Anchor;
   onClose: () => void;
   onView: (v: View) => void;
+  onOpenAccount: () => void;
   account: Account;
   onLogout: () => void;
 }) {
@@ -431,9 +432,34 @@ function AccountPop({
         <div className="acct-avatar">{(account.name || "ユ").slice(0, 1)}</div>
         <div className="acct-id">
           <b>{account.name || "ユーザー"}</b>
-          <small>{account.connected ? "Groq 接続済み" : "APIキー未設定"}</small>
+          <small>{account.connected ? "仙人アカウント 連携済み" : "未連携"}</small>
         </div>
       </div>
+
+      {account.connected ? (
+        <button
+          className="pop-item"
+          role="menuitem"
+          onClick={() => {
+            onOpenAccount();
+            onClose();
+          }}
+        >
+          <span className="pop-icon">
+            <I.UserIcon size={16} />
+          </span>
+          <span>アカウントを確認</span>
+        </button>
+      ) : (
+        <div className="link-card">
+          <b>仙人アカウントと連携</b>
+          <small>連携すると、チャットの履歴を端末をまたいで使えます。</small>
+          <a className="link-cta" href="/auth/login">
+            <I.UserIcon size={16} />
+            仙人アカウントで連携
+          </a>
+        </div>
+      )}
 
       <div className="plan">
         <div className="plan-text">
@@ -468,21 +494,24 @@ function AccountPop({
         </button>
       ))}
 
-      <div className="pop-sep" />
-
-      <button
-        className="pop-item danger"
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          onLogout();
-        }}
-      >
-        <span className="pop-icon">
-          <I.LogoutIcon size={16} />
-        </span>
-        <span>ログアウト</span>
-      </button>
+      {account.connected && (
+        <>
+          <div className="pop-sep" />
+          <button
+            className="pop-item danger"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              onLogout();
+            }}
+          >
+            <span className="pop-icon">
+              <I.LogoutIcon size={16} />
+            </span>
+            <span>ログアウト</span>
+          </button>
+        </>
+      )}
     </Popover>
   );
 }
@@ -526,15 +555,26 @@ function inline(text: string): ReactNode[] {
     });
 }
 
-/* 回答の文章：段落・箇条書き・見出し・コードブロック */
+/* 表の行（| a | b |）を、セルの配列にする */
+function splitRow(line: string): string[] {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+}
+
+/* 表の区切り行（|---|---|）かどうか */
+function isSep(line: string): boolean {
+  return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
+}
+
+/* 回答の文章：段落・箇条書き・見出し・表・コードブロック */
 function Formatted({ text }: { text: string }) {
   const parts = text.split(/```[\w-]*\n?/);
   return (
     <>
       {parts.map((part, i) => {
         if (i % 2 === 1) return <CodeBlock key={i} code={part.replace(/\n$/, "")} />;
+        const lines = part.split("\n");
         const out: ReactNode[] = [];
-        let list: { ordered: boolean; items: string[] } | null = null;
+        let list = null as { ordered: boolean; items: string[] } | null;
         const flush = () => {
           if (!list) return;
           const L: { ordered: boolean; items: string[] } = list;
@@ -542,7 +582,42 @@ function Formatted({ text }: { text: string }) {
           out.push(L.ordered ? <ol key={out.length}>{items}</ol> : <ul key={out.length}>{items}</ul>);
           list = null;
         };
-        part.split("\n").forEach((ln) => {
+        for (let k = 0; k < lines.length; k++) {
+          const ln = lines[k];
+          if (ln.trim().startsWith("|") && k + 1 < lines.length && isSep(lines[k + 1])) {
+            flush();
+            const head = splitRow(ln);
+            const rows: string[][] = [];
+            k += 2;
+            while (k < lines.length && lines[k].trim().startsWith("|")) {
+              rows.push(splitRow(lines[k]));
+              k++;
+            }
+            k -= 1;
+            out.push(
+              <div className="table-wrap" key={out.length}>
+                <table>
+                  <thead>
+                    <tr>
+                      {head.map((c, j) => (
+                        <th key={j}>{inline(c)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, ri) => (
+                      <tr key={ri}>
+                        {head.map((_, j) => (
+                          <td key={j}>{inline(r[j] ?? "")}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>,
+            );
+            continue;
+          }
           const b = ln.match(/^\s*[-*]\s+(.*)/);
           const o = ln.match(/^\s*\d+[.)]\s+(.*)/);
           const hd = ln.match(/^#{1,3}\s+(.*)/);
@@ -553,12 +628,12 @@ function Formatted({ text }: { text: string }) {
               list = { ordered, items: [] };
             }
             list.items.push((b ?? o)![1]);
-            return;
+            continue;
           }
           flush();
           if (hd) out.push(<h4 key={out.length}>{inline(hd[1])}</h4>);
           else if (ln.trim()) out.push(<p key={out.length}>{inline(ln.trim())}</p>);
-        });
+        }
         flush();
         return <Fragment key={i}>{out}</Fragment>;
       })}
@@ -851,8 +926,10 @@ function Sidebar({
   onDeleteChat,
   account,
   onLogout,
+  onOpenAccount,
 }: {
   open: boolean;
+  onOpenAccount: () => void;
   searchOpen: boolean;
   onToggleSearch: () => void;
   query: string;
@@ -1038,7 +1115,15 @@ function Sidebar({
         </button>
       </div>
 
-      <AccountPop open={acctOpen} anchor={acctAnchor} onClose={() => setAcctOpen(false)} onView={onView} account={account} onLogout={onLogout} />
+      <AccountPop
+        open={acctOpen}
+        anchor={acctAnchor}
+        onClose={() => setAcctOpen(false)}
+        onView={onView}
+        onOpenAccount={onOpenAccount}
+        account={account}
+        onLogout={onLogout}
+      />
 
       {menu && (
         <Popover key={`${menu.chat.id}-${menu.step}`} open={menuOpen} anchor={menu.anchor} width={228} onClose={() => setMenuOpen(false)} className="menu-pop recent-pop">
@@ -2466,7 +2551,7 @@ function SettingsPage({
       </SetGroup>
 
       <SetGroup title="接続">
-        <SetRow label="Groq APIキー" desc={settings.apiKey ? `設定済み（${masked}）` : "未設定です"} onClick={() => setKeyOpen(true)} />
+        <SetRow label="Groq APIキー" desc={settings.apiKey ? `設定済み（${masked}）` : "未設定（連携アカウントの無料枠を使えます）"} onClick={() => setKeyOpen(true)} />
         <SetRow
           label="既定のモデル"
           desc={`${MODES[settings.mode].model}`}
@@ -2682,6 +2767,80 @@ async function autoTitle(
   }
 }
 
+/* アカウントの確認（名前・メール・ポイント・今日の利用回数） */
+type MeInfo = { name?: string; email?: string; email_verified?: boolean; points?: number };
+type QuotaInfo = { used: number; limit: number; ownKey: boolean };
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="info-row">
+      <span>{label}</span>
+      <b>{value}</b>
+    </div>
+  );
+}
+
+function AccountModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [info, setInfo] = useState<MeInfo | null>(null);
+  const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState("");
+
+  const load = () => {
+    setLoading(true);
+    setErr("");
+    fetch("/api/me", { credentials: "same-origin" })
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        if (!r.ok || !j?.ok) throw new Error("アカウント情報を取得できませんでした");
+        setInfo(j.user);
+        setQuota(j.quota ?? null);
+      })
+      .catch((e) => setErr(e instanceof Error ? e.message : "取得できませんでした"))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    if (open) load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  return (
+    <Modal open={open} title="アカウント" onClose={onClose}>
+      {loading && <p className="modal-text">読み込んでいます…</p>}
+      {err && <p className="setup-err">{err}</p>}
+      {info && (
+        <div className="acct-detail">
+          <InfoRow label="名前" value={info.name || "未設定"} />
+          <InfoRow
+            label="メール"
+            value={info.email ? `${info.email}${info.email_verified ? "（確認済み）" : "（未確認）"}` : "—"}
+          />
+          <InfoRow label="ポイント" value={info.points !== undefined ? `${info.points.toLocaleString()} pt` : "—"} />
+          <InfoRow
+            label="今日のAI利用"
+            value={
+              quota
+                ? quota.ownKey
+                  ? "自分のAPIキーを使用中（無制限）"
+                  : `残り ${Math.max(0, quota.limit - quota.used)} / ${quota.limit} 回`
+                : "—"
+            }
+          />
+        </div>
+      )}
+      <div className="modal-actions">
+        <button className="ghost-pill sm" onClick={load} disabled={loading}>
+          更新
+        </button>
+        <button className="pill-btn sm" onClick={onClose}>
+          閉じる
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 /* 仙人アカウントのログイン状態（null は確認中） */
 type AccountState = { loggedIn: boolean; name: string } | null;
 
@@ -2746,6 +2905,7 @@ export default function App() {
   const offlineBar = usePresence(!online, 320);
   const [retryNote, setRetryNote] = useState(false);
   const [loginState, setLoginState] = useState<AccountState>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const toastTimer = useRef<number | null>(null);
@@ -2758,14 +2918,16 @@ export default function App() {
   const settingsRef = useRef(settings);
   const dataRef = useRef(data);
   const latest = useRef<{ runAutomation: (a: Automation, today: string) => void } | null>(null);
+  const loginRef = useRef<AccountState>(null);
 
   settingsRef.current = settings;
   dataRef.current = data;
+  loginRef.current = loginState;
 
   // 確認中は何も出さない。未ログインなら、新規登録（初期設定）から始める
-  const needSetup =
-    loginState !== null && (!settings.onboarded || !settings.apiKey || !loginState.loggedIn);
-  const hasKey = !!settings.apiKey;
+  const needSetup = loginState !== null && (!settings.onboarded || !loginState.loggedIn);
+  // APIキーがあるか、仙人アカウントで連携していれば使える
+  const hasKey = !!settings.apiKey || !!loginState?.loggedIn;
 
   /* 表示に使う「いま開いているチャット」（まだ送っていない新しいチャットは仮の箱で持つ） */
   const active: Chat =
@@ -2778,7 +2940,7 @@ export default function App() {
       titled: false,
       updated: 0,
     };
-  const account: Account = { name: settings.name, connected: hasKey, plan: settings.plan };
+  const account: Account = { name: settings.name, connected: !!loginState?.loggedIn, plan: settings.plan };
 
   /* ---- 保存 ---- */
   useEffect(() => {
@@ -2925,9 +3087,9 @@ export default function App() {
   ) => {
     const s = settingsRef.current;
     const mode = MODES[s.mode] ?? MODES[0];
-    const { messages, hasImage } = toApiMessages(system, history);
-    const model = hasImage ? VISION_MODEL : mode.model;
-    const reasoning = !hasImage && mode.reasoning;
+    const { messages } = toApiMessages(system, history);
+    const model = mode.model;
+    const reasoning = mode.reasoning;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     runningRef.current = chatId;
@@ -3003,7 +3165,7 @@ export default function App() {
   };
 
   const send = (text: string, atts?: Att[], reply?: ReplyRef) => {
-    if (!settingsRef.current.apiKey) {
+    if (!settingsRef.current.apiKey && !loginRef.current?.loggedIn) {
       openSetup();
       return;
     }
@@ -3185,7 +3347,7 @@ export default function App() {
     }));
     const u = real.find((m) => m.role === "user")?.text ?? "";
     const r = real.find((m) => m.role === "assistant")?.text ?? "";
-    if (u && settingsRef.current.apiKey) {
+    if (u) {
       setTitle(id, u.slice(0, 16), false);
       void autoTitle(settingsRef.current.apiKey, id, u, r, setTitle);
     }
@@ -3382,6 +3544,7 @@ export default function App() {
           onDeleteChat={deleteChat}
           account={account}
           onLogout={() => setLogoutOpen(true)}
+          onOpenAccount={() => setAccountOpen(true)}
         />
         <div className="scrim" onClick={() => setSideOpen(false)} aria-hidden="true" />
 
@@ -3461,6 +3624,8 @@ export default function App() {
         />
 
         <Lightbox att={lightbox} onClose={() => setLightbox(null)} />
+
+        <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
 
         <Modal open={logoutOpen} title="ログアウトしますか？" onClose={() => setLogoutOpen(false)}>
           <p className="modal-text">この端末からログアウトします。アカウントの履歴は残ります。</p>

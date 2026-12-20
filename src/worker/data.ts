@@ -42,6 +42,12 @@ const SCHEMA = [
      groq_key_enc TEXT,
      updated_at INTEGER NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS usage_daily (
+     sub TEXT NOT NULL,
+     day TEXT NOT NULL,
+     count INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (sub, day)
+   )`,
 ];
 
 let schemaReady: Promise<void> | null = null;
@@ -59,7 +65,7 @@ function ensureSchema(db: Client): Promise<void> {
   return schemaReady;
 }
 
-async function readyDb(env: DataEnv): Promise<Client> {
+export async function readyDb(env: DataEnv): Promise<Client> {
   const db = dbOf(env);
   await ensureSchema(db);
   return db;
