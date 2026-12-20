@@ -1,36 +1,29 @@
 {
-  "name": "chat-mockup",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "liquid-glass-kit",
+  "private": true,
+  "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json && vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173",
-    "deploy": "npm run build && wrangler deploy",
-    "dev:worker": "npm run build && wrangler dev"
+    "build": "vite build",
+    "typecheck": "tsc -p .",
+    "preview": "vite preview"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "@libsql/client": "^0.18.0",
-    "@types/react": "^18.3.33",
-    "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^4.7.0",
-    "border-beam": "^1.4.1",
-    "jszip": "^3.10.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "thinking-orbs": "^0.3.2",
-    "typescript": "^5.9.3",
-    "vite": "^5.4.21",
-    "voice-glow": "^0.5.0",
-    "voice-ring": "^0.2.0"
+    "@hugeicons/core-free-icons": "^4.4.0",
+    "@hugeicons/react": "^1.1.10",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
   },
   "devDependencies": {
-    "wrangler": "^4.176.0"
-  },
-  "private": true,
-  "type": "module"
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.2.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "@vitejs/plugin-react": "^6.0.5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.1"
+  }
 }
