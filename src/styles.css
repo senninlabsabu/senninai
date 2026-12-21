@@ -117,6 +117,7 @@ textarea, input { font: inherit; }
 .circle-btn {
   width: 42px;
   height: 42px;
+  padding: 0;
   flex: 0 0 auto;
   border-radius: 50%;
   border: 1px solid var(--line);
@@ -980,6 +981,7 @@ textarea, input { font: inherit; }
   height: 24px;
   flex: 0 0 auto;
   margin-right: 10px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: var(--surface-2);
@@ -1106,7 +1108,7 @@ textarea, input { font: inherit; }
 .acct-id { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .acct-id b { font-size: 15px; font-weight: 600; }
 .acct-id small { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.circle-btn.sm { width: 34px; height: 34px; }
+.circle-btn.sm { width: 34px; height: 34px; padding: 0; }
 .plan {
   display: flex;
   align-items: center;
@@ -2594,20 +2596,20 @@ html[data-design="glass"] .sidebar {
   backdrop-filter: blur(24px) saturate(160%);
 }
 
-/* ポップオーバー・モーダルは白いガラス。文字は濃い色にして、ガラスの上に重ねる */
+/* ポップオーバー・モーダルは黒いガラス。文字は白か灰色にして、真っ黒の文字や背景は使わない */
 html[data-design="glass"] .pop,
 html[data-design="glass"] .modal {
-  --text: #1a1a1f;
-  --text-2: #4b4b55;
-  --muted: #6b6b75;
-  --surface: rgba(0, 0, 0, 0.04);
-  --surface-2: rgba(0, 0, 0, 0.07);
-  --line: rgba(0, 0, 0, 0.1);
-  --line-strong: rgba(0, 0, 0, 0.18);
-  background: rgba(255, 255, 255, 0.9);
+  --text: #f2f2f5;
+  --text-2: #c9c9d1;
+  --muted: #9a9aa4;
+  --surface: rgba(255, 255, 255, 0.05);
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.2);
+  background: rgba(30, 30, 36, 0.8);
   color: var(--text);
-  border-color: rgba(255, 255, 255, 0.7);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 html[data-design="glass"] .pop > :not(canvas),
 html[data-design="glass"] .modal > :not(canvas) {
@@ -2616,17 +2618,37 @@ html[data-design="glass"] .modal > :not(canvas) {
 }
 html[data-design="glass"] .pop > canvas,
 html[data-design="glass"] .modal > canvas { position: absolute; z-index: 0; }
+html[data-design="glass"] .pop button,
+html[data-design="glass"] .modal button,
+html[data-design="glass"] .pop .pill-btn,
+html[data-design="glass"] .modal .pill-btn,
+html[data-design="glass"] .pop .ghost-pill,
+html[data-design="glass"] .modal .ghost-pill,
+html[data-design="glass"] .pop .link-cta,
+html[data-design="glass"] .modal .link-cta {
+  color: var(--text);
+}
+html[data-design="glass"] .pop .pill-btn,
+html[data-design="glass"] .modal .pill-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+/* ポップオーバー・モーダルの中のガラスのボタンは、黒ではなく灰色のガラスにする */
+html[data-design="glass"] .pop [data-glass-host],
+html[data-design="glass"] .modal [data-glass-host] {
+  --glass-tint: #5c5c66;
+}
 html[data-design="glass"] .pop input,
 html[data-design="glass"] .pop textarea,
 html[data-design="glass"] .modal input,
 html[data-design="glass"] .modal textarea {
-  background: rgba(0, 0, 0, 0.05);
-  color: #1a1a1f;
-  border-color: rgba(0, 0, 0, 0.15);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 html[data-design="glass"] .pop input::placeholder,
 html[data-design="glass"] .modal input::placeholder,
-html[data-design="glass"] .modal textarea::placeholder { color: #8a8a94; }
+html[data-design="glass"] .modal textarea::placeholder { color: #8e8e98; }
 
 html[data-design="glass"] .set-card {
   background: rgba(17, 17, 20, 0.5);
