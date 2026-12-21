@@ -80,4 +80,3 @@ npm run typecheck  # 型チェック
 - デモの文言、データ、リンクは例です。自分のアプリでは書き換えてください。
 - ライセンスは MIT です（`LICENSE`）。
 
-made by sennin
