@@ -15,6 +15,8 @@ export type SwitchProps = {
   checked?: boolean
   onChange?: (checked: boolean) => void
   label?: string
+  /** Keep the label for screen readers only (the row shows it already). */
+  hideLabel?: boolean
   description?: string
   theme?: Theme
   /** Colour of the track while on: a hex, rgb() or named colour, not a CSS variable. Defaults to the kit's blue. */
@@ -43,6 +45,7 @@ export function Switch({
   checked = false,
   onChange,
   label = 'Notifications',
+  hideLabel = false,
   description,
   theme,
   color,
@@ -174,13 +177,14 @@ export function Switch({
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       className={`relative shrink-0 cursor-pointer touch-none rounded-full disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
-      style={{ width: w, height: h }}
+      style={{ position: 'relative', display: 'block', flex: '0 0 auto', width: w, height: h, padding: 0, border: 0, background: 'transparent', borderRadius: 999, cursor: 'pointer', touchAction: 'none' }}
     >
       <canvas
         ref={canvasRef}
         aria-hidden="true"
-        className="pointer-events-none absolute"
         style={{
+          position: 'absolute',
+          pointerEvents: 'none',
           left: -MARGIN.x * unit,
           top: -MARGIN.top * unit,
           width: (TRACK.w + MARGIN.x * 2) * unit,
@@ -190,14 +194,22 @@ export function Switch({
     </SwitchControl>
   )
 
-  if (!label) return <span data-theme={theme} className="inline-flex">{control}</span>
+  if (!label) return <span data-theme={theme} style={{ display: 'inline-flex', verticalAlign: 'middle' }}>{control}</span>
+
+  if (hideLabel)
+    return (
+      <span data-theme={theme} style={{ display: 'inline-flex', verticalAlign: 'middle' }}>
+        {control}
+        <label htmlFor={id} style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{label}</label>
+      </span>
+    )
 
   return (
-    <div data-theme={theme} className={`inline-flex items-center gap-3 ${labelSide === 'left' ? 'flex-row-reverse' : ''}`}>
+    <div data-theme={theme} style={{ display: 'inline-flex', alignItems: 'center', gap: 12, flexDirection: labelSide === 'left' ? 'row-reverse' : 'row' }}>
       {control}
-      <label htmlFor={id} className="relative flex cursor-pointer flex-col select-none">
-        <span className="text-[13px] font-medium text-neutral-900 dark:text-white">{label}</span>
-        {description && <span className="text-[12px] text-neutral-500">{description}</span>}
+      <label htmlFor={id} style={{ position: 'relative', display: 'flex', flexDirection: 'column', cursor: 'pointer', userSelect: 'none' }}>
+        <span style={{ fontSize: 13, fontWeight: 500 }}>{label}</span>
+        {description && <span style={{ fontSize: 12, opacity: 0.6 }}>{description}</span>}
       </label>
     </div>
   )

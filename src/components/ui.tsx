@@ -64,6 +64,7 @@ import {
 
 export function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const { present, leaving } = usePresence(open, 260);
+  const glass = useContext(GlassCtx);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +79,8 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
   return createPortal(
     <div className={`modal-root ${leaving ? "leaving" : ""}`}>
       <div className="modal-backdrop" onClick={onClose} />
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} data-glass-host={glass ? "" : undefined}>
+        {glass && <GlassLayer material="tinted" />}
         <div className="modal-title">
           <h3>{title}</h3>
           <GlassBtn className="circle-btn sm" onClick={onClose} aria-label="閉じる">

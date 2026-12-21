@@ -4,5 +4,5 @@
 import { Switch as KitSwitch } from "./liquid-glass/controls/Switch";
 
 export function GlassSwitch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
-  return <KitSwitch checked={on} onChange={onChange} label={label} size="md" />;
+  return <KitSwitch checked={on} onChange={onChange} label={label} hideLabel size="md" />;
 }

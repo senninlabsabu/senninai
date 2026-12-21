@@ -30,7 +30,7 @@ const MAX_IMAGES = 5;
 export const MAX_OUTPUT_TOKENS = 800;
 
 export const DEFAULT_SYSTEM =
-  "あなたは親切なアシスタントです。日本語で、分かりやすく簡潔に答えてください。コードは Markdown のコードブロックで書いてください。";
+  "あなたは親切なアシスタントです。日本語で、分かりやすく簡潔に答えてください。コードは Markdown のコードブロックで書いてください。数式は LaTeX で書いてください（文中の式は $…$、独立した式は $$…$$）。";
 
 type ImagePart = { type: "image_url"; image_url: { url: string } };
 type TextPart = { type: "text"; text: string };
@@ -191,8 +191,11 @@ function readImage(file: File): Promise<string> {
 }
 
 /** 選んだファイルを、送れる形（画像は縮小したデータ、テキストは中身）にする */
+/* 画像は種類（MIME）が空のこともある（カメラで撮った写真など）ので、拡張子でも見る */
+const IMAGE_FILE = /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i;
+
 export async function readAttachment(file: File, id: number): Promise<Att> {
-  if (file.type.startsWith("image/")) {
+  if (file.type.startsWith("image/") || (!file.type && IMAGE_FILE.test(file.name))) {
     return { id, name: file.name, kind: "image", url: await readImage(file) };
   }
   if (file.type.startsWith("text/") || TEXT_FILE.test(file.name)) {

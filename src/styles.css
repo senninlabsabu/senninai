@@ -2237,25 +2237,30 @@ button.set-row:hover { background: var(--surface-2); }
 }
 
 /* ---- 初期設定 ---- */
+/* 初期設定は画面いっぱいに表示する（ボタンは下に、内容は上から） */
 .setup {
   position: fixed;
   inset: 0;
   z-index: 250;
-  background: #000;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  background: var(--panel);
   animation: fadeIn 0.4s both;
+  overflow-y: auto;
 }
 .setup-card {
-  width: min(440px, 100%);
-  padding: 26px 24px 22px;
-  border-radius: 26px;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 26px) 24px calc(env(safe-area-inset-bottom) + 22px);
   background: var(--panel);
-  border: 1px solid var(--line);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
   animation: popIn 0.5s var(--ease-out) both;
 }
+.setup-card > .setup-body { flex: 1 0 auto; }
+.setup-card > .setup-nav { margin-top: 28px; }
 .setup-top {
   display: flex;
   align-items: center;
@@ -2274,6 +2279,7 @@ button.set-row:hover { background: var(--surface-2); }
 .dots-steps i.done { background: var(--accent); }
 .setup-body {
   min-height: 236px;
+  padding-top: 8px;
   animation: setupStep 0.45s var(--ease-out) both;
 }
 @keyframes setupStep {
@@ -2588,21 +2594,39 @@ html[data-design="glass"] .sidebar {
   backdrop-filter: blur(24px) saturate(160%);
 }
 
-html[data-design="glass"] .pop {
-  background: rgba(22, 22, 26, 0.6);
-  border-color: var(--glass-rim);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), var(--glass-hi);
-}
-
+/* ポップオーバー・モーダルは白いガラス。文字は濃い色にして、ガラスの上に重ねる */
+html[data-design="glass"] .pop,
 html[data-design="glass"] .modal {
-  background: rgba(23, 23, 27, 0.6);
-  border-color: var(--glass-rim);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), var(--glass-hi);
+  --text: #1a1a1f;
+  --text-2: #4b4b55;
+  --muted: #6b6b75;
+  --surface: rgba(0, 0, 0, 0.04);
+  --surface-2: rgba(0, 0, 0, 0.07);
+  --line: rgba(0, 0, 0, 0.1);
+  --line-strong: rgba(0, 0, 0, 0.18);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
+html[data-design="glass"] .pop > :not(canvas),
+html[data-design="glass"] .modal > :not(canvas) {
+  position: relative;
+  z-index: 1;
+}
+html[data-design="glass"] .pop > canvas,
+html[data-design="glass"] .modal > canvas { position: absolute; z-index: 0; }
+html[data-design="glass"] .pop input,
+html[data-design="glass"] .pop textarea,
+html[data-design="glass"] .modal input,
+html[data-design="glass"] .modal textarea {
+  background: rgba(0, 0, 0, 0.05);
+  color: #1a1a1f;
+  border-color: rgba(0, 0, 0, 0.15);
+}
+html[data-design="glass"] .pop input::placeholder,
+html[data-design="glass"] .modal input::placeholder,
+html[data-design="glass"] .modal textarea::placeholder { color: #8a8a94; }
 
 html[data-design="glass"] .set-card {
   background: rgba(17, 17, 20, 0.5);

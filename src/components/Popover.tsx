@@ -23,6 +23,7 @@ import { VoiceRing, useMicrophone as useRingMic } from "voice-ring";
 import * as I from "../icons";
 import { Setup, Splash } from "../Setup";
 import { GLASS_CSS, GlassLayer } from "../components/liquid-glass/glass-layer";
+import { GlassCtx } from "../context";
 import { startVoice, transcribe } from "../lib/voice";
 import { applyEdits, buildContext, exportZip, loadZip, parseEdits, type Edit, type Files } from "../lib/codebase";
 import {
@@ -78,6 +79,7 @@ export function Popover({
 }) {
   const { present, leaving } = usePresence(open, 200);
   const ref = useRef<HTMLDivElement>(null);
+  const glass = useContext(GlassCtx);
   const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden", left: 0, top: 0, width });
 
   useLayoutEffect(() => {
@@ -117,7 +119,14 @@ export function Popover({
           onClose();
         }}
       />
-      <div ref={ref} className={`pop ${className} ${leaving ? "leaving" : ""}`} style={style} role="menu">
+      <div
+        ref={ref}
+        className={`pop ${className} ${leaving ? "leaving" : ""}`}
+        style={style}
+        role="menu"
+        data-glass-host={glass ? "" : undefined}
+      >
+        {glass && <GlassLayer material="tinted" />}
         {children}
       </div>
     </>,

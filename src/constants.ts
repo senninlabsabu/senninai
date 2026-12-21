@@ -65,8 +65,6 @@ export const NAV: { label: string; Icon: typeof I.AutomationIcon; view: View }[]
   { label: "自動化", Icon: I.AutomationIcon, view: "automation" },
   { label: "ライブラリ", Icon: I.LibraryIcon, view: "library" },
   { label: "プロジェクト", Icon: I.FolderIcon, view: "projects" },
-  { label: "Bot", Icon: I.BotIcon, view: "bots" },
-  { label: "コード", Icon: I.CodeIcon, view: "code" },
 ];
 
 export const VIEW_TITLE: Record<Exclude<View, "chat">, string> = {
@@ -96,7 +94,6 @@ export const ATTACH_ITEMS: {
   { label: "写真を追加", desc: "画像を選んで添付できます", Icon: I.ImageIcon, tone: "blue", pick: "photo" },
   { label: "ファイルを追加", desc: "テキストやコードのファイルを読み込みます", Icon: I.FileIcon, tone: "violet", pick: "file" },
   { label: "zipを読み込む", desc: "ソースコードのzipを選び、チャットの中で直せます", Icon: I.FolderIcon, tone: "violet", pick: "zip" },
-  { label: "GitHubのリポジトリ", desc: "owner/repo を読み込み、変更をプルリクエストにできます", Icon: I.CodeIcon, tone: "violet", pick: "github" },
   { label: "カメラで撮影", desc: "その場で撮った写真を添付します", Icon: I.CameraIcon, tone: "amber", pick: "camera" },
   { label: "音声を文字に起こす", desc: "録音ファイルを文字にして入力欄へ入れます", Icon: I.MicIcon, tone: "blue", pick: "audio" },
 ];
@@ -144,7 +141,7 @@ export const FAQ = [
   },
   {
     q: "zipやGitHubのプロジェクトを直せますか？",
-    a: "「＋」から zip を選ぶか、GitHub のリポジトリ（owner/repo）を読み込むと、チャットの中で質問や修正を頼めます。変更案は「適用する」を押すまで反映されません。GitHub では、適用した変更をプルリクエストにできます（非公開のリポジトリとプルリクエストには、GitHub のトークンが必要です）。",
+    a: "「＋」から zip を選ぶと、チャットの中で質問や修正を頼めます。変更案は「適用する」を押すまで反映されません。",
   },
   {
     q: "自動化はいつ動きますか？",

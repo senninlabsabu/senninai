@@ -23,6 +23,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "border-beam": "^1.4.1",
     "jszip": "^3.10.2",
+    "katex": "^0.16.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "thinking-orbs": "^0.3.2",
@@ -32,6 +33,7 @@
     "voice-ring": "^0.2.0"
   },
   "devDependencies": {
+    "@types/katex": "^0.16.7",
     "wrangler": "^4.176.0"
   },
   "private": true,

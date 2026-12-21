@@ -30,6 +30,7 @@ import { VoiceRing, useMicrophone as useRingMic } from "voice-ring";
 import * as I from "../icons";
 import { Setup, Splash } from "../Setup";
 import { GLASS_CSS, GlassLayer } from "../components/liquid-glass/glass-layer";
+import { GlassCtx } from "../context";
 import { startVoice, transcribe } from "../lib/voice";
 import { applyEdits, buildContext, exportZip, loadZip, parseEdits, type Edit, type Files } from "../lib/codebase";
 import {
@@ -205,6 +206,7 @@ export function Sidebar({
   account: Account;
   onLogout: () => void;
 }) {
+  const glass = useContext(GlassCtx);
   const inputRef = useRef<HTMLInputElement>(null);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const morphTimer = useRef<number | null>(null);
@@ -279,10 +281,12 @@ export function Sidebar({
       <div className="side-top">
         <div
           className={`search-morph ${searchOpen ? "open" : ""}`}
+          data-glass-host={glass ? "" : undefined}
           onClick={() => {
             if (!searchOpen) onToggleSearch();
           }}
         >
+          {glass && <GlassLayer material="clear" />}
           <button
             className="search-trigger"
             onClick={(e) => {
